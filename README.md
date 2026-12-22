@@ -29,7 +29,7 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 | 8 users, total, average of 2 runs | 160.1 | 289.5 |
 
 Measured on the engine this installer builds. Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
-the time to read the prompts. The table was measured while the engine still read several prompts together, which this release now turns
+the time to read the prompts. The table was measured while the engine still read short prompts together, which this release now turns
 off (see [Known limits](#known-limits)). With that off, 8 users got 165.5 for prose and 276.6 for code on our test build, which has the
 same long-chat fix.
 
@@ -192,11 +192,14 @@ Turn thinking on or off per request with
 
 ## Known limits
 
-- Prompts are read one at a time. Reading several together (`DSV41_BATCH_PACKED_PREFILL=1`, the preset's own setting) has a fault in
-  v2.0.0: a user can get another user's rows from the word tables. Sending pairs of different texts of equal length together, 22 of 24
-  answers were right with it on and 24 of 24 with it off; in one pair, a user got the wrong fact. One user at a time was not affected.
-  Turning it off cost no speed we could see: two 8K prompts sent together took 1.73 seconds to the first word against 1.72, and
-  eight took 5.03 against 5.06 (middle value). These tests ran on our test build. We haven't timed longer prompts sent together.
+- Prompts are read one at a time. With the preset's own setting (`DSV41_BATCH_PACKED_PREFILL=1`), the engine reads short prompts (17 to
+  1,024 tokens each) together when they arrive together. That has a fault in v2.0.0: when such prompts have exactly the same length, a
+  user can get another user's rows from the word tables. We found it in the source and reproduced it on a CPU with the engine's own
+  code. We haven't measured what it does to answers. One user at a time was not affected.
+- Turning that off makes short chats that arrive together start more slowly. From our logs, eight prompts of about 150 tokens take
+  about 0.4 seconds read together, and we estimate 1.9 seconds read one after the other.
+- An earlier version of this page gave test results for this setting (22 and 24 of 24 right, no loss of speed). That test used long
+  prompts, which are never read together with this preset, so it showed nothing about the fault. We removed it.
 - The first long prompt after a start is read more slowly: 8,060 tokens per second for 32K tokens, against 14,560 for the next one.
 - `/v1/completions` takes prompts as token IDs only when the JSON has no space after `"prompt":`. Many clients write that
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
@@ -214,7 +217,7 @@ Turn thinking on or off per request with
 
 **22 December 2026, first update.** To get it, run `git pull` in the `oceans14` folder, then `./oceans14 restart`.
 
-- Prompts from several users are read one at a time, because reading them together could give a wrong answer (see [Known limits](#known-limits)).
+- Prompts from several users are read one at a time, because reading short ones together can mix up word-table rows (see [Known limits](#known-limits)).
 - `oceans14 start` and `install.sh` no longer stop a server that already runs from the same folder. They refuse and leave it running;
   use `oceans14 restart`. If a start or the short test fails, only what that start launched is stopped.
 - Running the installer again keeps memory tables made by our first installer, never deletes tables through a link, counts free space

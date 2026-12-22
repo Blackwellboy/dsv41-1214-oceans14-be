@@ -7,6 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="${DATA:-$HOME/oceans14-data}"; CONF="${O14_CONF:-$HOME/.config/oceans14.conf}"
 ENGINE_REPO="${ENGINE_REPO:-https://github.com/Aldrise/aldrise-dsv41-spark.git}"
 ENGINE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"   # ALDRISE Engine DSV41 v2.0.0
+FIX="$HERE/patches/long-chat-fix.patch"; FIX_SHA="e51946df3d30d16a5892ba51d48a72d5d00c331e6ffae89ee676d3db1e43dba0"   # our change on top; see the README
 HF_REPO="dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED"
 HF_REV="01c54b3f3a9c33dae654f06f91df1248471afce0"
 DRAFT_REPO="ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121"; DRAFT_REV="5e48eb38e017e0d0d1ff4dcfc5a2e49829437437"
@@ -80,15 +81,21 @@ for i in 0 1 2 3; do
 done
 
 # ------------------------------------------------------------------ 2. engine
-say "2/7 Engine: ALDRISE DSV41 v2.0.0, built from source"
-if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV" ]; then
+say "2/7 Engine: ALDRISE DSV41 v2.0.0 with our long-chat fix, built from source"
+if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA" ]; then
+  sha256sum -c --status - <<< "$FIX_SHA  $FIX" || die "$FIX is missing or changed; download this repository again"
   [ -d "$ENGINE/.git" ] || git clone -q "$ENGINE_REPO" "$ENGINE" || die "could not download the engine from $ENGINE_REPO"
   git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || git -C "$ENGINE" fetch -q origin
   git -C "$ENGINE" checkout -q --detach "$ENGINE_REV" || die "the engine download doesn't have version $ENGINE_REV"
+  # an earlier run may have applied it already
+  if ! git -C "$ENGINE" apply -R --check "$FIX" 2>/dev/null; then
+    git -C "$ENGINE" apply --check "$FIX" || die "the long-chat fix doesn't fit the source in $ENGINE. Move that folder away and run this again"
+    git -C "$ENGINE" apply "$FIX"; rm -rf "$ENGINE/build"   # it changes a shared header: build everything again
+  fi
   echo "  building (about 10 minutes); log: $DATA/build.log"
   make -C "$ENGINE" -j"$(nproc)" all > "$DATA/build.log" 2>&1 || { tail -20 "$DATA/build.log"; die "the build failed"; }
   for b in $BIN pack_engram; do [ -x "$ENGINE/bin/$b" ] || die "the build made no bin/$b; see $DATA/build.log"; done
-  echo "$ENGINE_REV" > "$ENGINE/.oceans14-built"
+  echo "$ENGINE_REV $FIX_SHA" > "$ENGINE/.oceans14-built"
 fi
 # The engine's table maker ignores a disk that fails at the very end. We build our own copy that stops there; his files stay as they are.
 if [ ! -x "$ENGINE/bin/pack_engram_checked" ]; then

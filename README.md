@@ -21,6 +21,15 @@ an installer that sets up all four Sparks. The engine is his release, unmodified
 Measured by us on 22 December 2026 on four Sparks and one 200G switch, with the uncensored weights, temperature 0 and
 thinking off. Your numbers will move with the network, clocks and cooling.
 
+| Writing, tokens per second | Prose | Code |
+|---|---:|---:|
+| 1 user, middle of 5 runs | 68.5 | 111.0 |
+| 1 user, lowest to highest | 67.0 to 72.1 | 105.9 to 113.2 |
+| 8 users, total, average of 2 runs | 169.1 | 284.9 |
+
+Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
+the time to read the prompts.
+
 | Reading a new prompt | Tokens per second, three runs |
 |---|---:|
 | 32K tokens | 16,633 / 17,146 / 17,063 |
@@ -31,8 +40,6 @@ Every run used new text and found the code hidden in it. These speeds use the 4-
 
 Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the
 first read (one run, with `"stable_thinking_prefix": true` in the request).
-
-<!-- WRITING SPEED goes here, from tools/bench.sh only -->
 
 Robert's own numbers, on the original DeepSeek weights, are in
 [his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).
@@ -79,6 +86,12 @@ short test. It is safe to run again: finished steps are skipped.
 The engine also runs on Sparks joined in a ring by direct cables. We only use a switch, so that is untested here: set
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
+On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
+we already had. **Not yet tested:** the download of the engine and of the weights, and making the memory tables inside the
+installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
+
+A start takes about 40 to 60 seconds.
+
 ## Start, stop, look
 
 ```sh
@@ -96,7 +109,7 @@ settings. The server answers on the head only; to open it to your network, set `
 
 ```sh
 curl -s http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "model": "oceans-14",
+  "model": "deepseek-v4.1-flash-1214",
   "messages": [{"role": "user", "content": "Write a haiku about four small computers."}],
   "max_tokens": 400
 }'
@@ -127,7 +140,11 @@ Turn thinking on or off per request with
 - `/v1/completions` takes prompts as token IDs only when the JSON has no space after `"prompt":`. Many clients write that
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
-- We tested up to 8 users at once and prompts of up to 131K tokens with this setup. Longer prompts are less tested.
+- A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
+  A prompt of 250,000 tokens was answered correctly (one test).
+- The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send
+  `top_p` 0.95 and `top_k` 20 with each request.
+- `/v1/models` lists `deepseek-v4.1-flash-1214`, but the engine answers to any model name.
 
 ## Credits
 

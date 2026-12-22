@@ -16,10 +16,23 @@ an installer that sets up all four Sparks. The engine is his release, unmodified
 
 ## Speed
 
-<!-- SPEED: only numbers measured on this build with these weights -->
-Our own measurements of this build are not in yet.
+Measured by us on 22 December 2026 on four Sparks and one 200G switch, with the uncensored weights, temperature 0 and
+thinking off. Your numbers will move with the network, clocks and cooling.
 
-Robert's published numbers for the engine, on the original DeepSeek weights, are in
+| Reading a new prompt | Tokens per second, three runs |
+|---|---:|
+| 32K tokens | 16,633 / 17,146 / 17,063 |
+| 131K tokens | 15,369 / 17,102 / 17,084 |
+
+Every run used new text and found the code hidden in it. These speeds use the 4-bit shortcut described under
+[Precision](#precision). Without it we measured about 13,000 at 32K and 13,300 to 13,500 at 131K.
+
+Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the
+first read (one run, with `"stable_thinking_prefix": true` in the request).
+
+<!-- WRITING SPEED goes here, from tools/bench.sh only -->
+
+Robert's own numbers, on the original DeepSeek weights, are in
 [his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).
 
 ## Precision
@@ -27,7 +40,8 @@ Robert's published numbers for the engine, on the original DeepSeek weights, are
 The weights are used as published. By our reading of the engine's source, the preset we use (`golden_w70_flags.json`) takes
 two shortcuts while **reading prompts**: the experts work with 4-bit activations where the model's reference code uses
 8-bit (`DSV41_PF_MOE_FP4=1`), and in larger chunks the Sparks exchange expert results in 8-bit. So we don't call this build
-lossless. We haven't yet measured what this does to answers.
+lossless. With the 4-bit shortcut on and off, 9 of 9 fixed prompts gave the same answer at temperature 0. That is a small check.
+To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
 ## What you need
 

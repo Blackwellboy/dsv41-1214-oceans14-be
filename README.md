@@ -87,7 +87,7 @@ curl -s http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/
 ```
 
 Turn thinking on or off per request with
-`"enable_thinking": true` or `false`. `tools/smoke.sh` repeats the short test.
+`"enable_thinking": true` or `false`. `tools/smoke.sh` repeats the short test, and `tools/bench.sh` measures writing speed for 1 and 8 users.
 
 ## Security
 

@@ -1,0 +1,17 @@
+# Notices
+
+DSV4.1-1214 Ocean's 14 B.E. (Blackwellboy Edition). Copyright 2026 Blackwellboy.
+
+**Engine.** Not included. The installer downloads ALDRISE Engine DSV41 v2.0.0 (commit
+`b8a84a277d4493f29ec34c7960e5256bf1a00f31`) from https://github.com/Aldrise/aldrise-dsv41-spark and builds it on your Spark,
+unmodified. Copyright 2026 Aldridge Research in Intelligent Systems Engineering (ALDRISE), Apache License 2.0. The licence
+text is in `licenses/Apache-2.0.txt`, and the engine's own LICENSE and NOTICE files come with the download. It uses NVIDIA CUDA
+libraries installed on your Spark, which are under NVIDIA's own terms.
+
+**Weights.** Not included. The installer downloads `dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED` from Hugging Face, licence
+`dealignai-community-v0.3`, derived from DeepSeek-V4.1-Flash-1214 by DeepSeek (MIT License). Those terms apply to your copy.
+They allow personal use and use inside your own business, and don't allow giving other people access to the running
+model, paid or free.
+
+The scripts and settings in this repository are Copyright 2026 Blackwellboy. You may use and change them to install and run
+this release. Everything is provided as is, without warranty.

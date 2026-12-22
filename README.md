@@ -1,0 +1,109 @@
+# DSV4.1-1214 Ocean's 14 B.E. (Blackwellboy Edition)
+
+Uncensored **DeepSeek-V4.1-Flash-1214** on **four DGX Sparks**, running on Robert Aldridge's
+[ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark). OpenAI- and Anthropic-style API, one-line install.
+
+The speed is Robert's work. This repository adds the uncensored weights, checks that every Spark really has them, and
+an installer that sets up all four Sparks. The engine is his release, unmodified, and is built from his source on your own Spark.
+
+| | |
+|---|---|
+| Engine | [ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark/tree/b8a84a277d4493f29ec34c7960e5256bf1a00f31), Apache-2.0, C++ and CUDA 13, no Python in the server |
+| Model | [`dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED`](https://huggingface.co/dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED/tree/01c54b3f3a9c33dae654f06f91df1248471afce0) at commit `01c54b3f`, used as published (476 GiB) |
+| Hardware | 4x DGX Spark on one 200G switch |
+| API | `/v1/chat/completions`, `/v1/completions`, `/v1/messages` on the head Spark, port 8000 |
+
+## Speed
+
+<!-- SPEED: only numbers measured on this build with these weights -->
+Our own measurements of this build are not in yet.
+
+Robert's published numbers for the engine, on the original DeepSeek weights, are in
+[his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).
+
+## What you need
+
+- 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.
+- One switch, with every connected ConnectX-7 port on a network that all four Sparks share, MTU 9000.
+- SSH without a password from the head to all four, itself included, with the same user name and home folder.
+- About **650 GiB** free on every Spark.
+- On every Spark: `sudo apt install libibverbs-dev ibverbs-providers rsync python3`. On the head also: `git make g++ curl`
+  and the Hugging Face command line tool (`pip install -U 'huggingface_hub[cli]'`).
+
+## Install
+
+On the **head**:
+
+```sh
+git clone https://github.com/Blackwellboy/dsv41-1214-oceans14-be.git ~/oceans14
+NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash ~/oceans14/install.sh
+```
+
+It checks the four Sparks and the network between them, builds the engine, downloads the weights and checks them against
+their published hashes, copies both to the other three, makes the engine's memory tables, starts the server and runs a
+short test. It is safe to run again: finished steps are skipped.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `NODES` | none, required | SSH names of the four Sparks, head first |
+| `DATA` | `~/oceans14-data` | where everything goes; the same path on every Spark |
+| `WEIGHTS` | none | a folder with these weights that you already have. It is checked, linked to and left as it is |
+| `ROCE_CIDR` | found by itself | the networks between the Sparks, comma-separated |
+| `HEAD_IP` | found by itself | the head's address on that network |
+| `NO_START` | `0` | `1` stops before starting the server |
+
+The engine also runs on Sparks joined in a ring by direct cables. We only use a switch, so that is untested here: set
+`HEAD_IP` yourself and leave `ROCE_CIDR` empty.
+
+## Start, stop, look
+
+```sh
+cd ~/oceans14
+./oceans14 start
+./oceans14 status
+./oceans14 logs
+./oceans14 stop
+```
+
+Settings are in `profiles/oceans14-tp4.env`: port, engine preset, longest conversation, and any of the engine's own `DSV41_*`
+settings. The server answers on the head only; to open it to your network, set `BIND=0.0.0.0` and read [Security](#security) first. For coding agents, try the engine's `configs/interactive_agent_flags.json` preset.
+
+## Use it
+
+```sh
+curl -s http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "oceans-14",
+  "messages": [{"role": "user", "content": "Write a haiku about four small computers."}],
+  "max_tokens": 400
+}'
+```
+
+Turn thinking on or off per request with
+`"enable_thinking": true` or `false`. `tools/smoke.sh` repeats the short test.
+
+## Security
+
+- **The server speaks plain HTTP and has no password.** It answers on the head Spark only. With `BIND=0.0.0.0`, anyone who can
+  reach the head can use it, so do that only on a private network you trust, and never forward its port to the internet.
+- The Sparks also talk to each other on other ports without a password. Let a firewall allow only the four Sparks to
+  reach each other there, and only your own machines to reach port 8000.
+
+## Good to know
+
+- The weights' licence (`dealignai-community-v0.3`) covers personal use and use inside your own business. It
+  **doesn't let you host this model for other people**, paid or free: no public demos, bots or APIs. Read it on the
+  model page before you download.
+- The model is uncensored. You are responsible for what you do with it.
+- The model fills almost all of each Spark's memory. Close desktop sessions and other containers.
+- Keep the Sparks cool, under about 88 °C.
+
+## Credits
+
+- **Engine:** [ALDRISE Engine DSV41](https://github.com/Aldrise/aldrise-dsv41-spark) by Robert Aldridge
+  ([ALDRISE](https://aldrise.com)), Apache License 2.0. Thank you, Robert: the speed here is your engine.
+- **Weights:** Eric, as [dealignai](https://huggingface.co/dealignai) on Hugging Face, and
+  [Lyber AI](https://huggingface.co/lyber-ai), for the uncensored DeepSeek-V4.1-Flash-1214.
+- **Model:** [DeepSeek](https://huggingface.co/deepseek-ai) for DeepSeek-V4.1-Flash-1214 (MIT).
+- **Ocean's 14 B.E.:** Blackwellboy.
+
+None of the above endorse this release. Licences and notices: [NOTICE.md](NOTICE.md).

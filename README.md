@@ -6,7 +6,7 @@ Uncensored **DeepSeek-V4.1-Flash-1214** on **four DGX Sparks**, running on Rober
 [ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark). OpenAI- and Anthropic-style API, one-line install.
 
 The speed is Robert's work. This repository adds the uncensored weights, checks that every Spark really has them, and
-an installer that sets up all four Sparks. The engine is his v2.0.0 release with one fix of ours on top ([Long chats](#long-chats)), built from his source on your own Spark. The tool that makes the memory tables gets
+an installer that sets up all four Sparks. The engine is his v2.0.0 release with three fixes of ours on top ([Long chats](#long-chats), [Changes](#changes)), built from his source on your own Spark. The tool that makes the memory tables gets
 one extra check, as a separate copy: it stops when the disk fails to store a table.
 
 | | |
@@ -28,10 +28,10 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 | 1 user, lowest to highest | 67.2 to 72.6 | 100.9 to 120.3 |
 | 8 users, total, average of 2 runs | 160.1 | 289.5 |
 
-Measured on the engine this installer builds. Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
+Measured on the first public build. Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
 the time to read the prompts. The table was measured while the engine still read short prompts together, which this release now turns
-off (see [Known limits](#known-limits)). With that off, 8 users got 165.5 for prose and 276.6 for code on our test build, which has the
-same long-chat fix.
+off (see [Known limits](#known-limits)). Measured again with the second update, so with all three
+fixes and prompts read one at a time: 66.9 for prose and 113.7 for code with 1 user, 166.5 and 277.1 in total with 8 users.
 
 This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. We didn't compare
 with and without it on this build. Robert made it for the original DeepSeek weights.
@@ -47,15 +47,17 @@ with and without it on this build. Robert made it for the original DeepSeek weig
 | 26,311 tokens | 14,061 |
 | 37,123 tokens | 14,563 |
 
-The first table was measured on the engine this installer builds. Its prompts are random sentences from a list of only 32 words, new for
-every run, with a code to find; all six answers were right. Text like that can read faster than real text. The second table is three
-different real texts, timed until the first token, after other long prompts. It was measured on our test build, which has the same fix.
+The first table was measured on the first public build; three runs each with the second update gave 14,900 to 15,062 at 32K and
+15,226 to 15,901 at 131K. Its prompts are random sentences from a list of only 32 words, new for
+every run, with a code to find; all answers were right. Text like that can read faster than real text. The second table is three
+different real texts, timed until the first token, after other long prompts. It was measured on our test build, which has the same long-chat fix.
 The first long prompt after a start is slower, as the first 32K run shows.
 All runs used the 4-bit shortcut described under [Precision](#precision).
 In an earlier comparison on one setup, that shortcut made reading about 30% faster.
 
-Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the
-first read (one run, with `"stable_thinking_prefix": true` in the request).
+Turning thinking on or off in a chat of about 47,000 tokens makes the engine read all of it again: 2.6 to 2.7 seconds to the first word
+on this build. The engine has a setting to keep the read text, `"stable_thinking_prefix": true` in every request of the chat. In one run on
+an earlier build that gave 0.13 seconds. We haven't timed it again since our newer fixes.
 
 Robert's own numbers, on the original DeepSeek weights, are in
 [his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).
@@ -113,7 +115,7 @@ git clone https://github.com/Blackwellboy/dsv41-1214-oceans14-be.git ~/oceans14
 NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash ~/oceans14/install.sh
 ```
 
-It checks the four Sparks and the network between them, adds the fix and builds the engine, downloads the weights and checks them against
+It checks the four Sparks and the network between them, adds our fixes and builds the engine, downloads the weights and checks them against
 their published hashes, copies both to the other three, makes the engine's memory tables, fetches
 Robert's draft file, starts the server and runs a
 short test. It is safe to run again: finished steps are skipped. While the server runs from that folder, a re-run stops before changing
@@ -139,7 +141,7 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
 we already had. The checks and repairs of damaged files, and the rules for re-runs, were added after that run and tested only on small stand-in files, not yet on
-real Sparks. The draft file's download and copying, and the engine build with our fix, were checked on our four Sparks. **Not yet
+real Sparks. The draft file's download and copying, and the engine build with our fixes, were checked on our four Sparks. **Not yet
 tested on real Sparks:** the full download and copying of the weights, and making the memory tables inside
 the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
 
@@ -216,22 +218,32 @@ Turn thinking on or off per request with
 
 ## Changes
 
-**Second update (draft, not tested on real Sparks yet).** It builds the engine again, about 10 minutes. In the `oceans14` folder: `git pull`,
-`./oceans14 stop`, then run `install.sh` as you did the first time.
+**22 December 2026, second update: please install this one, it fixes a crash.** `git pull` and a restart are not enough, because the engine
+has to be built again (about 10 minutes). Stop the server and run the installer again with the same options as the first time:
+
+```sh
+cd ~/oceans14
+git pull
+./oceans14 stop
+NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash install.sh
+```
+
+It keeps your weights and tables. After `git pull`, `start` and `restart` refuse until the installer has built the new engine. If `git pull` complains about your own changes in `profiles/`, run `git stash`, `git pull`, `git stash pop`.
 
 - [`server-stops.patch`](patches/server-stops.patch): three of the four Sparks could quit when a chat went on after a request for
-  `logprobs`, or after its first message was sent again for a one-token answer. Until you update, a restart brings the server back.
+  `logprobs`, or after its first message was sent again for a one-token answer. We saw both stop the server
+  on real Sparks, and neither did with this patch. Until you update, stopping and starting the server brings it back.
 - [`long-chat-beside-others.patch`](patches/long-chat-beside-others.patch): with `DSV41_BATCH_SLOT_MAX_SEQ` below its default here, a chat longer than
   that got wrong word-table rows while someone else was being answered. The default setting was not affected.
+  This one was checked with the engine's own code on a CPU only.
 
-**22 December 2026, first update.** To get it, run `git pull` in the `oceans14` folder, then `./oceans14 restart`.
+**22 December 2026, first update.**
 
 - Prompts from several users are read one at a time, because reading short ones together can mix up word-table rows (see [Known limits](#known-limits)).
 - `oceans14 start` and `install.sh` no longer stop a server that already runs from the same folder. They refuse and leave it running;
   use `oceans14 restart`. If a start or the short test fails, only what that start launched is stopped.
 - Running the installer again keeps memory tables made by our first installer, never deletes tables through a link, counts free space
   correctly for linked tables, and says so when it can't write to a folder.
-- The engine, the long-chat fix and the weights are unchanged.
 
 ## Credits
 

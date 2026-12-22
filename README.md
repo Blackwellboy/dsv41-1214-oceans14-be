@@ -1,4 +1,4 @@
-<!-- BANNER: save it as charts/banner.png, then replace this line with: ![Ocean's 14: DeepSeek V4.1 1214 uncensored on four DGX Sparks](charts/banner.png) -->
+![Ocean's 14: DeepSeek V4.1 1214 uncensored on four DGX Sparks](charts/banner.png)
 
 # DSV4.1-1214 Ocean's 14 B.E. (Blackwellboy Edition)
 

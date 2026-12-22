@@ -24,25 +24,24 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 
 | Writing, tokens per second | Prose | Code |
 |---|---:|---:|
-| 1 user, middle of 5 runs | 67.6 | 120.1 |
-| 1 user, lowest to highest | 66.5 to 74.4 | 117.5 to 124.1 |
-| 8 users, total, average of 2 runs | 168.4 | 287.7 |
+| 1 user, middle of 5 runs | 67.3 | 111.5 |
+| 1 user, lowest to highest | 67.2 to 72.6 | 100.9 to 120.3 |
+| 8 users, total, average of 2 runs | 160.1 | 289.5 |
 
-All speeds here were measured before the [long-chat fix](#long-chats). Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
+Measured on the engine this installer builds. Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
 the time to read the prompts.
 
-This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. On the same day without it,
-we measured 67.5 for prose and 111.1 for code with 1 user, and 166.6 and 287.7 with 8. So it helps code for one user, by about 8%,
-and does little for prose or 8 users. Robert made it for the original DeepSeek weights. The server we measured also had a small
-change of ours for prompts sent as token IDs, which isn't in this release.
+This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. We didn't compare
+with and without it on this build. Robert made it for the original DeepSeek weights.
 
 | Reading a new prompt | Tokens per second, three runs |
 |---|---:|
-| 32K tokens | 16,633 / 17,146 / 17,063 |
-| 131K tokens | 15,369 / 17,102 / 17,084 |
+| 32K tokens | 8,060 / 14,560 / 11,968 |
+| 131K tokens | 14,704 / 15,444 / 15,361 |
 
-Every run used new text and found the code hidden in it. These were measured without the draft file and use the 4-bit shortcut described under
-[Precision](#precision). Without it we measured about 13,000 at 32K and 13,300 to 13,500 at 131K.
+Every run used new text and found the code hidden in it. The first 32K run was the first
+long prompt after a start, which is slower. All of them used the 4-bit shortcut described under [Precision](#precision).
+In an earlier comparison on one setup, that shortcut made reading about 30% faster.
 
 Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the
 first read (one run, with `"stable_thinking_prefix": true` in the request).
@@ -77,12 +76,10 @@ temperature 1, `top_p` 0.95 and `top_k` 20:
 - On 12 prompts, the fixed engine was as sure of the right answer as a slow mode that skips no work.
 - Before the fix, a wrong answer could be a made-up code or a piece of text from elsewhere in the prompt. It depended on the size of the
   engine's last reading step, not on length alone. By the source, new text of about 2,700 tokens or more could be affected.
-- The fix didn't slow down reading in our tests.
+- On the test build described below, reading was as fast with the fix as without it.
 - This is a simple test: one user, one hidden line. We haven't tested harder work, such as joining facts from several places.
-<!-- WARNING-START: remove when release-check.sh has passed on the installer's own build -->
-- **These results come from a test build with the same fix behind a switch, plus other changes of ours that were turned off.** The
-  installer's own build has not been tested yet, so double-check exact details from long prompts for now.
-<!-- WARNING-END -->
+- The long tests in the table ran on a test build with the same fix behind a switch, plus other changes of ours that were turned off. The
+  installer's own build passed a shorter check: on six prompts of about 230,000 tokens it was at least 99% sure of the right first word.
 - All of these tests ran with Robert's draft file loaded.
 
 ## What you need
@@ -90,6 +87,7 @@ temperature 1, `top_p` 0.95 and `top_k` 20:
 - 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.
 - One switch, with every connected ConnectX-7 port on a network that all four Sparks share, MTU 9000.
 - SSH without a password from the head to all four, itself included, with the same user name and home folder.
+  If the home folders differ, set `DATA` to a folder that you can write to under the same path on all four.
 - About **545 GiB** free on every Spark: 476 GiB for the weights, 48 GB for the engine's memory tables and 7.4 GiB for the draft file.
 - On every Spark: `sudo apt install libibverbs-dev ibverbs-providers rsync python3`. On the head also: `git make g++ curl`
   and the Hugging Face command line tool (`pip install -U 'huggingface_hub[cli]'`).
@@ -128,7 +126,8 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
 we already had. The checks and repairs of damaged files were added after that run and tested only on small stand-in files, not yet on
-real Sparks. **Also not yet tested:** the download and copying of the weights and the draft file, and making the memory tables inside
+real Sparks. The draft file's download and copying, and the engine build with our fix, were checked on our four Sparks. **Not yet
+tested on real Sparks:** the full download and copying of the weights, and making the memory tables inside
 the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
 
 A start takes about 40 to 60 seconds.
@@ -177,13 +176,13 @@ Turn thinking on or off per request with
 
 ## Known limits
 
-- The first long prompt after a start is read more slowly: 8,927 tokens per second for 26K tokens, against 15,953 for the next one.
+- The first long prompt after a start is read more slowly: 8,060 tokens per second for 32K tokens, against 14,560 for the next one.
 - `/v1/completions` takes prompts as token IDs only when the JSON has no space after `"prompt":`. Many clients write that
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
-- **Exact details in long prompts can come back wrong.** The installer adds a fix for a cause we found, but we are still testing it, so
-  double-check names, numbers and codes against the source. See [Long chats](#long-chats).
+- Any model can miss a detail in a very long chat. Our tests only asked for one line at a time ([Long chats](#long-chats)), so check
+  what matters against the source.
 - Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
   waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send

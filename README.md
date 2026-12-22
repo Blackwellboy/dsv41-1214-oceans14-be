@@ -34,13 +34,22 @@ the time to read the prompts.
 This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. We didn't compare
 with and without it on this build. Robert made it for the original DeepSeek weights.
 
-| Reading a new prompt | Tokens per second, three runs |
+| Reading a new prompt, generated text | Tokens per second, three runs |
 |---|---:|
 | 32K tokens | 8,060 / 14,560 / 11,968 |
 | 131K tokens | 14,704 / 15,444 / 15,361 |
 
-Every run used new text and found the code hidden in it. The first 32K run was the first
-long prompt after a start, which is slower. All of them used the 4-bit shortcut described under [Precision](#precision).
+| Reading a new prompt, real text | Tokens per second, one run each |
+|---|---:|
+| 31,469 tokens | 13,145 |
+| 26,311 tokens | 14,061 |
+| 37,123 tokens | 14,563 |
+
+The first table was measured on the engine this installer builds. Its prompts are random sentences from a list of only 32 words, new for
+every run, with a code to find; all six answers were right. Text like that can read faster than real text. The second table is three
+different real texts, timed until the first token, after other long prompts. It was measured on our test build, which has the same fix.
+The first long prompt after a start is slower, as the first 32K run shows.
+All runs used the 4-bit shortcut described under [Precision](#precision).
 In an earlier comparison on one setup, that shortcut made reading about 30% faster.
 
 Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the

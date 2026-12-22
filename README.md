@@ -6,7 +6,7 @@ Uncensored **DeepSeek-V4.1-Flash-1214** on **four DGX Sparks**, running on Rober
 [ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark). OpenAI- and Anthropic-style API, one-line install.
 
 The speed is Robert's work. This repository adds the uncensored weights, checks that every Spark really has them, and
-an installer that sets up all four Sparks. The engine is his release, unmodified, and is built from his source on your own Spark. Only the tool that makes the memory tables gets
+an installer that sets up all four Sparks. The engine is his v2.0.0 release with one fix of ours on top ([Long chats](#long-chats)), built from his source on your own Spark. The tool that makes the memory tables gets
 one extra check, as a separate copy: it stops when the disk fails to store a table.
 
 | | |
@@ -28,7 +28,7 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 | 1 user, lowest to highest | 66.5 to 74.4 | 117.5 to 124.1 |
 | 8 users, total, average of 2 runs | 168.4 | 287.7 |
 
-Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
+All speeds here were measured before the [long-chat fix](#long-chats). Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
 the time to read the prompts.
 
 This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. On the same day without it,
@@ -60,7 +60,12 @@ To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
 ## Long chats
 
-On 22 December 2026 we hid one code in each of 20 long texts (130,000 to 260,000 tokens) and asked for it. It was read once at
+<!-- PENDING: results of the fixed build go here. Drop the warning below and under Known limits only if the 44 long reads pass. -->
+The installer adds one fix to Robert's engine, [`patches/long-chat-fix.patch`](patches/long-chat-fix.patch). While reading a prompt, some
+later layers reuse a list, made by an earlier layer, of the places in the text worth looking at. In v2.0.0 a later layer could pick up the
+list of an earlier token, and then miss a detail. With the fix every layer uses the list of its own token.
+
+**Before the fix:** on 22 December 2026 we hid one code in each of 20 long texts (130,000 to 260,000 tokens) and asked for it. Each text was read once at
 temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and `top_k` 20.
 
 | Right answers | Temperature 0 | Temperature 1 |
@@ -69,10 +74,11 @@ temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and
 | The 3 real texts, about 235,000 to 240,000 tokens | 3 of 3 | 26 of 30 |
 
 - A wrong answer doesn't look like "I don't know". It can be a made-up code or a piece of text from elsewhere in the prompt.
-- **In chats of 130,000 tokens or more, double-check exact details**, and use temperature 0 when you look one up. Length alone doesn't
-  decide it: a text of 260,000 tokens could be right and a shorter one wrong. We haven't tested shorter chats for this.
-- We are looking into the cause. The 4-bit shortcut above is not the main one: with the 4-bit settings off, temperature 0 was also
-  right for 17 of 20.
+- It didn't depend on length alone: a text of 260,000 tokens could be right and a shorter one wrong. The engine reads a prompt in steps of
+  up to 16,384 tokens, and what counted was the size of the last step. By the source, new text of about 2,700 tokens or more
+  could be affected.
+- **Until our tests of the fix are complete, double-check exact details from long prompts**, and use temperature 0 when you look one up.
+- The 4-bit shortcut above is not the main cause: with the 4-bit settings off, temperature 0 was also right for 17 of 20.
 - These tests ran with Robert's draft file loaded.
 
 ## What you need
@@ -93,7 +99,7 @@ git clone https://github.com/Blackwellboy/dsv41-1214-oceans14-be.git ~/oceans14
 NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash ~/oceans14/install.sh
 ```
 
-It checks the four Sparks and the network between them, builds the engine, downloads the weights and checks them against
+It checks the four Sparks and the network between them, adds the fix and builds the engine, downloads the weights and checks them against
 their published hashes, copies both to the other three, makes the engine's memory tables, fetches
 Robert's draft file, starts the server and runs a
 short test. It is safe to run again: finished steps are skipped.
@@ -172,8 +178,8 @@ Turn thinking on or off per request with
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
-- **Exact details in long chats can come back wrong.** We saw it in chats of 130,000 tokens or more and haven't tested shorter ones.
-  Double-check names, numbers and codes against the source. See [Long chats](#long-chats).
+- **Exact details in long prompts can come back wrong.** The installer adds a fix for a cause we found, but we are still testing it, so
+  double-check names, numbers and codes against the source. See [Long chats](#long-chats).
 - Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
   waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send

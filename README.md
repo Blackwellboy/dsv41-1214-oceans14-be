@@ -53,6 +53,23 @@ two shortcuts while **reading prompts**: the experts work with 4-bit activations
 the reference code's. With the 4-bit shortcut on and off, 9 of 9 fixed prompts gave the same answer at temperature 0. That is a small check.
 To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
+## Very long chats
+
+On 22 December 2026 we hid one code in each of 20 long texts (130,000 to 260,000 tokens) and asked for it. It was read once at
+temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and `top_k` 20.
+
+| Right answers | Temperature 0 | Temperature 1 |
+|---|---:|---:|
+| All 20 texts (17 of them random words, which is harder than normal text) | 17 of 20 | 172 of 200 |
+| The 3 real texts, about 235,000 to 240,000 tokens | 3 of 3 | 26 of 30 |
+
+- A wrong answer doesn't look like "I don't know". It can be a made-up code or a piece of text from elsewhere in the prompt.
+- **Past about 200,000 tokens, double-check exact details**, and use temperature 0 when you look one up. That is advice, not a hard
+  limit: in our tests a text of 260,000 tokens could be right and a shorter one wrong. Real text below 230,000 tokens was not tested.
+- The 4-bit shortcut above is not the main cause: with the 4-bit settings off, temperature 0 was also right for 17 of 20. We don't know yet
+  whether it is the model or the engine.
+- These tests ran with Robert's optional draft file loaded.
+
 ## What you need
 
 - 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.
@@ -149,10 +166,8 @@ Turn thinking on or off per request with
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
-- **Very long prompts can go wrong.** We hid a code in long texts and asked for it at temperature 0. One prompt of 229,000 tokens came
-  back as meaningless filler words, while others of 250,000 and 260,000 tokens were answered correctly. With the length limit raised and
-  temperature 1, `top_p` 0.95 and `top_k` 20, only 13 of 20 answers on a 390,000-token prompt were exactly right. We don't know yet
-  whether the cause is the 4-bit shortcut, the engine or the model. Check anything important that comes from a very long prompt.
+- **Exact details in very long chats can come back wrong.** Past about 200,000 tokens, double-check names, numbers and codes against
+  the source. See [Very long chats](#very-long-chats).
 - Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
   waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send

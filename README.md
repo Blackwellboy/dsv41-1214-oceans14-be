@@ -87,8 +87,8 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
-we already had. **Not yet tested:** the download of the engine and of the weights, and making the memory tables inside the
-installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
+we already had. **Not yet tested:** the download and copying of the weights, and making the memory tables inside
+the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
 
 A start takes about 40 to 60 seconds.
 

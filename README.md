@@ -11,6 +11,7 @@ an installer that sets up all four Sparks. The engine is his release, unmodified
 | Engine | [ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark/tree/b8a84a277d4493f29ec34c7960e5256bf1a00f31), Apache-2.0, C++ and CUDA 13, no Python in the server |
 | Model | [`dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED`](https://huggingface.co/dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED/tree/01c54b3f3a9c33dae654f06f91df1248471afce0) at commit `01c54b3f`, used as published (476 GiB) |
 | Hardware | 4x DGX Spark on one 200G switch |
+| Context | 270,336 tokens per request by default, up to 8 conversations at once |
 | API | `/v1/chat/completions`, `/v1/completions`, `/v1/messages` on the head Spark, port 8000 |
 
 ## Speed
@@ -101,6 +102,7 @@ Turn thinking on or off per request with
   **doesn't let you host this model for other people**, paid or free: no public demos, bots or APIs. Read it on the
   model page before you download.
 - The model is uncensored. You are responsible for what you do with it.
+- `/v1/completions` takes text prompts only. Prompts sent as token IDs get a 400 error.
 - The model fills almost all of each Spark's memory. Close desktop sessions and other containers.
 - Keep the Sparks cool, under about 88 °C.
 

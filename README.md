@@ -24,19 +24,24 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 
 | Writing, tokens per second | Prose | Code |
 |---|---:|---:|
-| 1 user, middle of 5 runs | 68.5 | 111.0 |
-| 1 user, lowest to highest | 67.0 to 72.1 | 105.9 to 113.2 |
-| 8 users, total, average of 2 runs | 169.1 | 284.9 |
+| 1 user, middle of 5 runs | 67.6 | 120.1 |
+| 1 user, lowest to highest | 66.5 to 74.4 | 117.5 to 124.1 |
+| 8 users, total, average of 2 runs | 168.4 | 287.7 |
 
 Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
 the time to read the prompts.
+
+This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. On the same day without it,
+we measured 67.5 for prose and 111.1 for code with 1 user, and 166.6 and 287.7 with 8. So it helps code for one user, by about 8%,
+and does little for prose or 8 users. Robert made it for the original DeepSeek weights. The server we measured also had a small
+change of ours for prompts sent as token IDs, which isn't in this release.
 
 | Reading a new prompt | Tokens per second, three runs |
 |---|---:|
 | 32K tokens | 16,633 / 17,146 / 17,063 |
 | 131K tokens | 15,369 / 17,102 / 17,084 |
 
-Every run used new text and found the code hidden in it. These speeds use the 4-bit shortcut described under
+Every run used new text and found the code hidden in it. These were measured without the draft file and use the 4-bit shortcut described under
 [Precision](#precision). Without it we measured about 13,000 at 32K and 13,300 to 13,500 at 131K.
 
 Turning thinking on for a chat of 48K tokens that was already read: the first word came after 0.13 seconds, against 2.80 seconds for the
@@ -58,7 +63,7 @@ To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 - 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.
 - One switch, with every connected ConnectX-7 port on a network that all four Sparks share, MTU 9000.
 - SSH without a password from the head to all four, itself included, with the same user name and home folder.
-- About **540 GiB** free on every Spark: 476 GiB for the weights and 48 GB for the engine's memory tables.
+- About **545 GiB** free on every Spark: 476 GiB for the weights, 48 GB for the engine's memory tables and 7.4 GiB for the draft file.
 - On every Spark: `sudo apt install libibverbs-dev ibverbs-providers rsync python3`. On the head also: `git make g++ curl`
   and the Hugging Face command line tool (`pip install -U 'huggingface_hub[cli]'`).
 
@@ -72,7 +77,8 @@ NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash ~/oceans14/
 ```
 
 It checks the four Sparks and the network between them, builds the engine, downloads the weights and checks them against
-their published hashes, copies both to the other three, makes the engine's memory tables, starts the server and runs a
+their published hashes, copies both to the other three, makes the engine's memory tables, fetches
+Robert's draft file, starts the server and runs a
 short test. It is safe to run again: finished steps are skipped.
 
 A re-run looks only at the size and times of the files, which takes a second or so. If one changed or is missing, that Spark's 48 weight files
@@ -95,7 +101,7 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
 we already had. The checks and repairs of damaged files were added after that run and tested only on small stand-in files, not yet on
-real Sparks. **Also not yet tested:** the download and copying of the weights, and making the memory tables inside
+real Sparks. **Also not yet tested:** the download and copying of the weights and the draft file, and making the memory tables inside
 the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
 
 A start takes about 40 to 60 seconds.
@@ -163,6 +169,8 @@ Turn thinking on or off per request with
 
 - **Engine:** [ALDRISE Engine DSV41](https://github.com/Aldrise/aldrise-dsv41-spark) by Robert Aldridge
   ([ALDRISE](https://aldrise.com)), Apache License 2.0. Thank you, Robert: the speed here is your engine.
+- **Draft file:** [`fp8_u9_spark_think.safetensors`](https://huggingface.co/ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121), also by
+  Robert Aldridge (ALDRISE), Apache License 2.0.
 - **Weights:** Eric, as [dealignai](https://huggingface.co/dealignai) on Hugging Face, and
   [Lyber AI](https://huggingface.co/lyber-ai), for the uncensored DeepSeek-V4.1-Flash-1214.
 - **Model:** [DeepSeek](https://huggingface.co/deepseek-ai) for DeepSeek-V4.1-Flash-1214 (MIT).

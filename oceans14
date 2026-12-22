@@ -28,6 +28,7 @@ start() {
   for n in "${N[@]}"; do
     busy="$(on "$n" 'nvidia-smi --query-compute-apps=pid,name --format=csv,noheader')" || die "cannot check $n"
     [ -z "$busy" ] || die "the GPU on $n is in use: $busy"
+    [ -z "${DSV41_MTP_OVERLAY_HOT:-}" ] || on "$n" "[ -f '$DSV41_MTP_OVERLAY_HOT' ]" || die "the draft file is missing on $n. Run install.sh again, or remove its two lines from the profile"
   done
   [ -f "$DATA/engine/$PRESET" ] || die "the engine has no preset $PRESET"
   [ -z "$ROCE_CIDR" ] || export DSV41_ROCE_CIDR="${DSV41_ROCE_CIDR:-$ROCE_CIDR}"

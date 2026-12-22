@@ -9,6 +9,10 @@ the disk fails to store a table. Copyright 2026 Aldridge Research in Intelligent
 text is in `licenses/Apache-2.0.txt`, and the engine's own LICENSE and NOTICE files come with the download. It uses NVIDIA CUDA
 libraries installed on your Spark, which are under NVIDIA's own terms.
 
+**Draft file.** Not included. The installer downloads `fp8_u9_spark_think.safetensors` from
+https://huggingface.co/ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121 (commit `5e48eb38`) and uses it unmodified. By ALDRISE, Apache
+License 2.0, based on DeepSeek-V4.1-Flash-1214 by DeepSeek (MIT License).
+
 **Weights.** Not included. The installer downloads `dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED` from Hugging Face, licence
 `dealignai-community-v0.3`, derived from DeepSeek-V4.1-Flash-1214 by DeepSeek (MIT License). Those terms apply to your copy.
 They allow personal use and use inside your own business, and don't allow giving other people access to the running

@@ -9,7 +9,9 @@ ENGINE_REPO="${ENGINE_REPO:-https://github.com/Aldrise/aldrise-dsv41-spark.git}"
 ENGINE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"   # ALDRISE Engine DSV41 v2.0.0
 HF_REPO="dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED"
 HF_REV="01c54b3f3a9c33dae654f06f91df1248471afce0"
-ENGINE="$DATA/engine"; MODEL="$DATA/weights"; ENGRAM="$DATA/engram"; BIN=aldrise_dsv41_v2
+DRAFT_REPO="ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121"; DRAFT_REV="5e48eb38e017e0d0d1ff4dcfc5a2e49829437437"
+DRAFT_FILE="fp8_u9_spark_think.safetensors"; DRAFT_SHA="3cb9eacc7885291ad9da028e42a1f1b5fd80dbfc80abb3a3a767c0a926214b37"
+ENGINE="$DATA/engine"; MODEL="$DATA/weights"; ENGRAM="$DATA/engram"; DRAFT="$DATA/draft"; BIN=aldrise_dsv41_v2
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 read -r -a N <<< "${NODES:-}"
@@ -20,7 +22,7 @@ export RSYNC_RSH="ssh -o BatchMode=yes"
 
 # A finished folder gets a seal: a note inside with its version and the size and times of every file. Re-runs compare only that,
 # which takes a second. A file that changed, vanished or was swapped breaks the seal, and then the folder is checked in full.
-WSEAL=.oceans14-weights; TSEAL=.oceans14-packed
+WSEAL=.oceans14-weights; TSEAL=.oceans14-packed; DSEAL=.oceans14-draft
 files="find -L . -name .cache -prune -o -type f ! -name '.oceans14-*'"
 list="$files -printf '%s %T@ %C@ %P\n' | LC_ALL=C sort"
 # seal NODE FOLDER SEAL VERSION; "sync" also reports a disk that failed to store what was written
@@ -28,7 +30,7 @@ seal() { on "$1" "set -e -o pipefail; cd '$2'; $files -print0 | xargs -0 -r sync
 sealed() { [ "${VERIFY:-0}" != 1 ] && on "$1" "cd '$2' 2>/dev/null && [ -f $3 ] && [ \"\$(cat $3)\" = \"\$(echo '$4'; $list)\" ]"; }
 
 # ------------------------------------------------------------------ 1. checks
-say "1/6 Checking the four Sparks"
+say "1/7 Checking the four Sparks"
 probe='hostname; uname -m; nvidia-smi --query-gpu=name --format=csv,noheader; nvidia-smi --query-gpu=driver_version --format=csv,noheader; [ -e /usr/local/cuda/lib64/libcudart.so.13 ] && echo cuda13 || echo no-cuda13; [ -e /usr/include/infiniband/verbs.h ] && echo verbs || echo no-verbs; command -v rsync >/dev/null && command -v python3 >/dev/null && echo tools || echo no-tools'
 me="$(hostname)"; ref=""
 for i in 0 1 2 3; do
@@ -67,17 +69,18 @@ ROCE_CIDR="${ROCE_CIDR:-}"; echo "  head address $HEAD_IP, networks between the 
 for i in 0 1 2 3; do
   n="${N[$i]}"
   on "$n" "ping -c1 -W2 $HEAD_IP >/dev/null" || die "$n cannot reach the head at $HEAD_IP"
-  on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DATA/weights-parts'"
-  # GiB still to come: weights 476, memory tables 48, and some room for the engine
+  on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DRAFT' '$DATA/weights-parts'"
+  # GiB still to come: weights 476, memory tables 48, draft file 8, and some room for the engine
   need=12
   [ -n "${WEIGHTS:-}" ] || sealed "$n" "$MODEL" "$WSEAL" "$HF_REV" || need=$((need + $(on "$n" "d='$MODEL'; [ -f \"\$d/$WSEAL\" ] || d='$DATA/weights-parts'; g=\$(du -sL --block-size=1G \"\$d\" | cut -f1); echo \$((g < 476 ? 476 - g : 0))")))
   sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $ENGINE_REV $i" || need=$((need + $(on "$n" "g=\$(du -s --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
+  sealed "$n" "$DRAFT" "$DSEAL" "$DRAFT_SHA" || need=$((need + 8))
   free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1" | tr -d ' ')"
   [ "$free" -ge "$need" ] || die "$n needs about $need GiB free for $DATA (has $free)"
 done
 
 # ------------------------------------------------------------------ 2. engine
-say "2/6 Engine: ALDRISE DSV41 v2.0.0, built from source"
+say "2/7 Engine: ALDRISE DSV41 v2.0.0, built from source"
 if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV" ]; then
   [ -d "$ENGINE/.git" ] || git clone -q "$ENGINE_REPO" "$ENGINE" || die "could not download the engine from $ENGINE_REPO"
   git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || git -C "$ENGINE" fetch -q origin
@@ -98,7 +101,7 @@ for n in "${N[@]:1}"; do rsync -a --exclude .git --exclude /build "$ENGINE/" "$n
 echo "  in $ENGINE on all four"
 
 # ------------------------------------------------------------------ 3. weights
-say "3/6 Weights: $HF_REPO (476 GiB)"
+say "3/7 Weights: $HF_REPO (476 GiB)"
 # The engine would load the stock model just as happily, so every Spark must prove by file hashes that it has these weights.
 # hash NODE FOLDER: compares all 48 weight files with their published hashes; the names of missing or damaged ones go in BAD
 hash() {
@@ -121,18 +124,18 @@ adopt() {
     find . -name .cache -prune -o ! -type d -print | while read -r p; do ln -sfn \"\$(realpath \"\$p\")\" '$MODEL.new'/\"\$p\"; done" || return 1
   finish "$1" "$MODEL.new"
 }
-# copy NODE FOLDER [rsync options]: over the switch when that address takes the same login, else over the normal network
+# copy NODE FROM TO [rsync options]: over the switch when that address takes the same login, else over the normal network
 copy() {
-  local n="$1" to="$2" ip c; shift 2
+  local n="$1" from="$2" to="$3" ip c; shift 3
   ip="$(on "$n" "$links" | python3 -c '
 import ipaddress, sys
 nets = [ipaddress.ip_network(x) for x in sys.argv[1].split(",") if x]
 print(next((l.split("/")[0] for l in sys.stdin if any(ipaddress.ip_interface(l.split()[0]).ip in k for k in nets)), ""))' "$ROCE_CIDR")"
-  c=(-aL --partial --info=progress2 --exclude .cache --exclude '.oceans14-*' "$@" "$MODEL/" "$n:$to/")
+  c=(-aL --partial --info=progress2 --exclude .cache --exclude '.oceans14-*' "$@" "$from/" "$n:$to/")
   { [ -n "$ip" ] && RSYNC_RSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o HostName=$ip" rsync "${c[@]}"; } || rsync "${c[@]}" || die "the copy to $n broke off; run this again to go on"
 }
 # the small files have no published hash here, so compare them with the head's
-small() { copy "$1" "$2" --checksum --exclude '*.safetensors'; }
+small() { copy "$1" "$MODEL" "$2" --checksum --exclude '*.safetensors'; }
 linked() { on "$1" "[ -n \"\$(find '$MODEL' -type l -print -quit)\" ]"; }
 # recheck NODE: sets "dir", the folder that still needs work, or leaves it empty when the weights are right after all
 recheck() {
@@ -172,7 +175,7 @@ for n in "${N[@]:1}"; do
     if [ -n "$dir" ] && ! { [ -n "${WEIGHTS:-}" ] && [ "$dir" != "$MODEL" ] && adopt "$n"; }; then
       echo "  copying to $n"
       for try in 1 2; do
-        copy "$n" "$dir"
+        copy "$n" "$MODEL" "$dir"
         ! hash "$n" "$dir" || break
         [ $try = 1 ] || die "still damaged on $n after a second copy: ${BAD[*]}. Check the disk and run this again"
         drop "$n" "$dir"
@@ -185,7 +188,7 @@ for n in "${N[@]:1}"; do
 done
 
 # ------------------------------------------------------------------ 4. memory tables
-say "4/6 Memory tables, 48 GB on each Spark (a few minutes)"
+say "4/7 Memory tables, 48 GB on each Spark (a few minutes)"
 tables() {
   local id="$HF_REV $ENGINE_REV $2"
   ! sealed "$1" "$ENGRAM" "$TSEAL" "$id" || return 0
@@ -197,15 +200,42 @@ for i in 0 1 2 3; do tables "${N[$i]}" $i & pids+=($!); done
 bad=0; for i in 0 1 2 3; do wait "${pids[$i]}" && echo "  ${N[$i]} ready" || { echo "  ${N[$i]} failed; see $DATA/engram.log there"; bad=1; }; done
 [ $bad = 0 ] || die "the memory tables are not complete; fix the problem and run this again"
 
-# ------------------------------------------------------------------ 5. settings
-say "5/6 Settings"
+# ------------------------------------------------------------------ 5. draft file
+say "5/7 Robert's draft file (7.4 GiB)"
+right() { on "$1" "cd '$DRAFT' && echo '$DRAFT_SHA  $2' | sha256sum -c --status - 2>/dev/null"; }
+get() {
+  curl -fL --retry 3 -C - -o "$DRAFT/$DRAFT_FILE.part" "https://huggingface.co/$DRAFT_REPO/resolve/$DRAFT_REV/$DRAFT_FILE" ||
+    die "the draft file's download broke off; run this again to go on"
+}
+for n in "${N[@]}"; do
+  if ! sealed "$n" "$DRAFT" "$DSEAL" "$DRAFT_SHA"; then
+    if ! right "$n" "$DRAFT_FILE"; then
+      on "$n" "rm -f '$DRAFT/$DRAFT_FILE'"
+      for try in 1 2; do
+        if [ "$n" != "${N[0]}" ]; then copy "$n" "$DRAFT" "$DRAFT"; ! right "$n" "$DRAFT_FILE" || break
+        else
+          # a finished part may be left from a run that was stopped while checking
+          right "$n" "$DRAFT_FILE.part" || get
+          ! right "$n" "$DRAFT_FILE.part" || { mv "$DRAFT/$DRAFT_FILE.part" "$DRAFT/$DRAFT_FILE"; break; }
+        fi
+        on "$n" "rm -f '$DRAFT/$DRAFT_FILE' '$DRAFT/$DRAFT_FILE.part'"
+        [ $try = 1 ] || die "the draft file is still damaged on $n after a second try. Check the disk and run this again"
+      done
+    fi
+    seal "$n" "$DRAFT" "$DSEAL" "$DRAFT_SHA" || die "$n: could not store the draft file safely; check the disk and run this again"
+  fi
+  echo "  $n ready"
+done
+
+# ------------------------------------------------------------------ 6. settings
+say "6/7 Settings"
 mkdir -p "$(dirname "$CONF")"
 printf 'DATA=%q\nNODES=%q\nHEAD_IP=%q\nROCE_CIDR=%q\n' "$DATA" "${N[*]}" "$HEAD_IP" "$ROCE_CIDR" > "$CONF"
 chmod +x "$HERE/oceans14"; echo "  $CONF"
 
-# ------------------------------------------------------------------ 6. start
+# ------------------------------------------------------------------ 7. start
 if [ "${NO_START:-0}" = 1 ]; then say "Done. Start with: $HERE/oceans14 start"; exit 0; fi
-say "6/6 Start and a short test"
+say "7/7 Start and a short test"
 "$HERE/oceans14" start
 . "$HERE/profiles/oceans14-tp4.env"; [ "$BIND" != 0.0.0.0 ] || BIND=127.0.0.1; bash "$HERE/tools/smoke.sh" "$BIND" "$PORT"
 say "Ready. Stop: $HERE/oceans14 stop   Start: $HERE/oceans14 start"

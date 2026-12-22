@@ -8,21 +8,36 @@ die() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 . "$CONF"; . "$HERE/profiles/oceans14-tp4.env"
 read -r -a N <<< "$NODES"; BIN=aldrise_dsv41_v2
 LOCAL="$BIND"; [ "$BIND" != 0.0.0.0 ] || LOCAL=127.0.0.1
-on() { local n="$1"; shift; ssh -n -o BatchMode=yes "$n" "$*"; }
+on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$n" "$*" 9>&-; }
 # Finds the engine by its file, because "pkill -x" can't match a program name longer than 15 letters.
 PIDS="for p in /proc/[0-9]*; do e=\$(readlink \$p/exe 2>/dev/null) || continue; case \"\$e\" in '$DATA/engine/bin/$BIN'*) echo \${p#/proc/};; esac; done"
 
 stop() {
-  local n
+  local n bad=""
   for n in "${N[@]}"; do
     on "$n" "p=\$($PIDS); [ -z \"\$p\" ] || { kill \$p; for i in \$(seq 20); do [ -n \"\$($PIDS)\" ] || exit 0; sleep 1; done; kill -9 \$p; sleep 1; [ -z \"\$($PIDS)\" ]; }" \
-      || die "could not stop the engine on $n"
+      || bad+=" $n"
+  done
+  [ -z "$bad" ] || die "could not stop the engine, or could not check it, on:$bad"
+}
+
+# A mix of engine versions could give wrong answers without an error. So all four must have exactly the files the installer finished with.
+same_engine() {
+  local n fix id; read -r _ fix id 2>/dev/null < "$DATA/engine/.oceans14-built" || true
+  [ -n "${id:-}" ] && [ "$fix" = "$(sha256sum "$HERE/patches/long-chat-fix.patch" | cut -d' ' -f1)" ] || die "the engine is not finished or is from another version of this release. Run install.sh again"
+  for n in "${N[@]}"; do
+    [ "$(on "$n" "cd '$DATA/engine' && sha256sum bin/$BIN assets/engram_tokmap.bin | sha256sum | cut -d' ' -f1")" = "$id" ] || die "$n has a different engine, or can't be reached. Nothing was started or stopped. Run install.sh again"
   done
 }
 
-alive() { local n; for n in "${N[@]}"; do [ -n "$(on "$n" "$PIDS")" ] || { logs 8; stop; die "the engine stopped on $n"; }; done; }
+alive() { local n; for n in "${N[@]}"; do [ -n "$(on "$n" "$PIDS")" ] || { logs 8; die "the engine stopped on $n"; }; done; }
+
+# after a failed or interrupted start: stop what it launched, on every Spark that answers
+undo() { local rc=$?; trap - EXIT; trap '' INT TERM HUP; echo "The start failed; stopping the engine again" >&2; (stop) || true; exit $rc; }
 
 start() {
+  exec 9> "$CONF.lock"; flock -n 9 || die "another start is still running"
+  same_engine
   stop
   local n busy
   for n in "${N[@]}"; do
@@ -39,6 +54,7 @@ s = {k: str(v) for k, v in json.load(open(sys.argv[1])).items()}
 s.update((k, v) for k, v in os.environ.items() if k.startswith("DSV41_"))
 print(" ".join(shlex.quote(k + "=" + v) for k, v in s.items()))' "$DATA/engine/$PRESET")"
   case "$BIND" in 127.*|localhost) ;; *) echo "WARNING: open to your network on $BIND. The server has no password";; esac
+  trap undo EXIT; trap 'exit 130' INT TERM HUP
   for i in 0 1 2 3; do
     more=""; [ $i != 0 ] || more="--host $BIND --port $PORT"; [ -z "$MAX_SEQ_LEN" ] || more+=" --max-seq-len $MAX_SEQ_LEN"
     on "${N[$i]}" "cd '$DATA/engine' && { env $set nohup setsid '$DATA/engine/bin/$BIN' --spark-fast --tp-size 4 --rank $i --head-ip $HEAD_IP --rdma-port $LINK_PORT \
@@ -47,11 +63,11 @@ print(" ".join(shlex.quote(k + "=" + v) for k, v in s.items()))' "$DATA/engine/$
   done
   echo "Starting on all four; waiting for the server"
   for ((i = 1; i <= START_TIMEOUT; i++)); do
-    ! curl -sf -m 2 "http://$LOCAL:$PORT/health" >/dev/null || { alive; echo "Ocean's 14 is serving on http://$BIND:$PORT/v1 (up in ${i}s)"; return 0; }
+    ! curl -sf -m 2 "http://$LOCAL:$PORT/health" >/dev/null || { alive; trap - EXIT INT TERM HUP; echo "Ocean's 14 is serving on http://$BIND:$PORT/v1 (up in ${i}s)"; return 0; }
     [ $((i % 10)) != 0 ] || alive
     sleep 1
   done
-  logs 8; stop; die "did not come up in $START_TIMEOUT seconds"
+  logs 8; die "did not come up in $START_TIMEOUT seconds"
 }
 
 logs() { local i; for i in 0 1 2 3; do echo "--- ${N[$i]}"; on "${N[$i]}" "tail -n ${1:-40} $DATA/engine.log" || true; done; }

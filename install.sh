@@ -28,6 +28,8 @@ files="find -L . -name .cache -prune -o -type f ! -name '.oceans14-*'"
 list="$files -printf '%s %T@ %C@ %P\n' | LC_ALL=C sort"
 # seal NODE FOLDER SEAL VERSION; "sync" also reports a disk that failed to store what was written
 seal() { on "$1" "set -e -o pipefail; cd '$2'; $files -print0 | xargs -0 -r sync -d; { echo '$4'; $list; } > $3.new; mv $3.new $3"; }
+# engine_id NODE: one hash over the engine and its word table, the same command as in oceans14
+engine_id() { on "$1" "cd '$ENGINE' && sha256sum bin/$BIN assets/engram_tokmap.bin 2>/dev/null | sha256sum | cut -d' ' -f1"; }
 sealed() { [ "${VERIFY:-0}" != 1 ] && on "$1" "cd '$2' 2>/dev/null && [ -f $3 ] && [ \"\$(cat $3)\" = \"\$(echo '$4'; $list)\" ]"; }
 
 # ------------------------------------------------------------------ 1. checks
@@ -82,7 +84,8 @@ done
 
 # ------------------------------------------------------------------ 2. engine
 say "2/7 Engine: ALDRISE DSV41 v2.0.0 with our long-chat fix, built from source"
-if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA" ]; then
+if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA $(engine_id "${N[0]}")" ]; then
+  rm -f "$ENGINE/.oceans14-built" "$ENGINE/bin/$BIN"   # from here on oceans14 refuses to start until all of this is done
   sha256sum -c --status - <<< "$FIX_SHA  $FIX" || die "$FIX is missing or changed; download this repository again"
   [ -d "$ENGINE/.git" ] || git clone -q "$ENGINE_REPO" "$ENGINE" || die "could not download the engine from $ENGINE_REPO"
   git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || git -C "$ENGINE" fetch -q origin
@@ -90,12 +93,12 @@ if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA" ];
   # an earlier run may have applied it already
   if ! git -C "$ENGINE" apply -R --check "$FIX" 2>/dev/null; then
     git -C "$ENGINE" apply --check "$FIX" || die "the long-chat fix doesn't fit the source in $ENGINE. Move that folder away and run this again"
-    git -C "$ENGINE" apply "$FIX"; rm -rf "$ENGINE/build"   # it changes a shared header: build everything again
+    rm -rf "$ENGINE/build"; git -C "$ENGINE" apply "$FIX"   # it changes a shared header: build everything again
   fi
   echo "  building (about 10 minutes); log: $DATA/build.log"
   make -C "$ENGINE" -j"$(nproc)" all > "$DATA/build.log" 2>&1 || { tail -20 "$DATA/build.log"; die "the build failed"; }
   for b in $BIN pack_engram; do [ -x "$ENGINE/bin/$b" ] || die "the build made no bin/$b; see $DATA/build.log"; done
-  echo "$ENGINE_REV $FIX_SHA" > "$ENGINE/.oceans14-built"
+  id="$(engine_id "${N[0]}")"; echo "$ENGINE_REV $FIX_SHA $id" > "$ENGINE/.oceans14-built"
 fi
 # The engine's table maker ignores a disk that fails at the very end. We build our own copy that stops there; his files stay as they are.
 if [ ! -x "$ENGINE/bin/pack_engram_checked" ]; then
@@ -104,7 +107,10 @@ if [ ! -x "$ENGINE/bin/pack_engram_checked" ]; then
   g++ -O3 -std=c++17 -x c++ - -o "$ENGINE/bin/pack_engram_checked.new" <<< "$src" || die "could not build the table maker"
   mv "$ENGINE/bin/pack_engram_checked.new" "$ENGINE/bin/pack_engram_checked"
 fi
-for n in "${N[@]:1}"; do rsync -a --exclude .git --exclude /build "$ENGINE/" "$n:$ENGINE/" || die "could not copy the engine to $n"; done
+for n in "${N[@]:1}"; do
+  rsync -a --checksum --exclude .git --exclude /build "$ENGINE/" "$n:$ENGINE/" || die "could not copy the engine to $n"
+  [ "$(engine_id "$n")" = "$(engine_id "${N[0]}")" ] || die "$n did not get the same engine; run this again"
+done
 echo "  in $ENGINE on all four"
 
 # ------------------------------------------------------------------ 3. weights
@@ -244,5 +250,8 @@ chmod +x "$HERE/oceans14"; echo "  $CONF"
 if [ "${NO_START:-0}" = 1 ]; then say "Done. Start with: $HERE/oceans14 start"; exit 0; fi
 say "7/7 Start and a short test"
 "$HERE/oceans14" start
-. "$HERE/profiles/oceans14-tp4.env"; [ "$BIND" != 0.0.0.0 ] || BIND=127.0.0.1; bash "$HERE/tools/smoke.sh" "$BIND" "$PORT"
+. "$HERE/profiles/oceans14-tp4.env"; [ "$BIND" != 0.0.0.0 ] || BIND=127.0.0.1
+trap 'trap "" INT TERM HUP; "$HERE/oceans14" stop || true' EXIT; trap 'exit 130' INT TERM HUP   # don't leave a server running that failed its test
+bash "$HERE/tools/smoke.sh" "$BIND" "$PORT" || die "the short test failed, so the server is being stopped. See $DATA/engine.log on each Spark"
+trap - EXIT INT TERM HUP
 say "Ready. Stop: $HERE/oceans14 stop   Start: $HERE/oceans14 start"

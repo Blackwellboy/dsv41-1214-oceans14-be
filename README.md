@@ -55,9 +55,9 @@ The first long prompt after a start is slower, as the first 32K run shows.
 All runs used the 4-bit shortcut described under [Precision](#precision).
 In an earlier comparison on one setup, that shortcut made reading about 30% faster.
 
-Turning thinking on or off in a chat of about 47,000 tokens makes the engine read all of it again: 2.6 to 2.7 seconds to the first word
-on this build. The engine has a setting to keep the read text, `"stable_thinking_prefix": true` in every request of the chat. In one run on
-an earlier build that gave 0.13 seconds. We haven't timed it again since our newer fixes.
+Turning thinking on or off in a chat of about 48,000 tokens makes the engine read all of it again: 2.6 to 2.7 seconds to the first word.
+To keep the read text, send `"stable_thinking_prefix": true` in every request of the chat, from the first one on. Then turning thinking on
+took 0.13 and 0.18 seconds (two runs). Both were measured on the engine this installer builds.
 
 Robert's own numbers, on the original DeepSeek weights, are in
 [his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).

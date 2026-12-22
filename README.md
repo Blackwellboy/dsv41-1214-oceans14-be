@@ -58,7 +58,7 @@ two shortcuts while **reading prompts**: the experts work with 4-bit activations
 the reference code's. With the 4-bit shortcut on and off, 9 of 9 fixed prompts gave the same answer at temperature 0. That is a small check.
 To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
-## Very long chats
+## Long chats
 
 On 22 December 2026 we hid one code in each of 20 long texts (130,000 to 260,000 tokens) and asked for it. It was read once at
 temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and `top_k` 20.
@@ -69,10 +69,10 @@ temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and
 | The 3 real texts, about 235,000 to 240,000 tokens | 3 of 3 | 26 of 30 |
 
 - A wrong answer doesn't look like "I don't know". It can be a made-up code or a piece of text from elsewhere in the prompt.
-- **Past about 200,000 tokens, double-check exact details**, and use temperature 0 when you look one up. That is advice, not a hard
-  limit: in our tests a text of 260,000 tokens could be right and a shorter one wrong. Real text below 230,000 tokens was not tested.
-- The 4-bit shortcut above is not the main cause: with the 4-bit settings off, temperature 0 was also right for 17 of 20. We don't know yet
-  whether it is the model or the engine.
+- **In chats of 130,000 tokens or more, double-check exact details**, and use temperature 0 when you look one up. Length alone doesn't
+  decide it: a text of 260,000 tokens could be right and a shorter one wrong. We haven't tested shorter chats for this.
+- We are looking into the cause. The 4-bit shortcut above is not the main one: with the 4-bit settings off, temperature 0 was also
+  right for 17 of 20.
 - These tests ran with Robert's draft file loaded.
 
 ## What you need
@@ -172,8 +172,8 @@ Turn thinking on or off per request with
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
-- **Exact details in very long chats can come back wrong.** Past about 200,000 tokens, double-check names, numbers and codes against
-  the source. See [Very long chats](#very-long-chats).
+- **Exact details in long chats can come back wrong.** We saw it in chats of 130,000 tokens or more and haven't tested shorter ones.
+  Double-check names, numbers and codes against the source. See [Long chats](#long-chats).
 - Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
   waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send

@@ -49,8 +49,8 @@ Robert's own numbers, on the original DeepSeek weights, are in
 
 The weights are used as published. By our reading of the engine's source, the preset we use (`golden_w70_flags.json`) takes
 two shortcuts while **reading prompts**: the experts work with 4-bit activations where the model's reference code uses
-8-bit (`DSV41_PF_MOE_FP4=1`), and in larger chunks the Sparks exchange expert results in 8-bit. So we don't call this build
-lossless. With the 4-bit shortcut on and off, 9 of 9 fixed prompts gave the same answer at temperature 0. That is a small check.
+8-bit (`DSV41_PF_MOE_FP4=1`), and in larger chunks the Sparks exchange expert results in 8-bit. So answers can differ from
+the reference code's. With the 4-bit shortcut on and off, 9 of 9 fixed prompts gave the same answer at temperature 0. That is a small check.
 To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
 ## What you need
@@ -149,7 +149,10 @@ Turn thinking on or off per request with
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
-  A prompt of 250,000 tokens was answered correctly (one test).
+- **Very long prompts can go wrong.** We hid a code in long texts and asked for it at temperature 0. One prompt of 229,000 tokens came
+  back as meaningless filler words, while others of 250,000 and 260,000 tokens were answered correctly. With the length limit raised and
+  temperature 1, `top_p` 0.95 and `top_k` 20, only 13 of 20 answers on a 390,000-token prompt were exactly right. We don't know yet
+  whether the cause is the 4-bit shortcut, the engine or the model. Check anything important that comes from a very long prompt.
 - Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
   waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send

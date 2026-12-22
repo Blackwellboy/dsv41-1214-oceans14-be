@@ -102,7 +102,6 @@ Turn thinking on or off per request with
   **doesn't let you host this model for other people**, paid or free: no public demos, bots or APIs. Read it on the
   model page before you download.
 - The model is uncensored. You are responsible for what you do with it.
-- `/v1/completions` takes text prompts only. Prompts sent as token IDs get a 400 error.
 - The model fills almost all of each Spark's memory. Close desktop sessions and other containers.
 - Keep the Sparks cool, under about 88 °C.
 

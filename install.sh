@@ -29,7 +29,7 @@ list="$files -printf '%s %T@ %C@ %P\n' | LC_ALL=C sort"
 # seal NODE FOLDER SEAL VERSION; "sync" also reports a disk that failed to store what was written
 seal() { on "$1" "set -e -o pipefail; cd '$2'; $files -print0 | xargs -0 -r sync -d; { echo '$4'; $list; } > $3.new; mv $3.new $3"; }
 # engine_id NODE: one hash over the engine and its word table, the same command as in oceans14
-engine_id() { on "$1" "cd '$ENGINE' && sha256sum bin/$BIN assets/engram_tokmap.bin 2>/dev/null | sha256sum | cut -d' ' -f1"; }
+engine_id() { on "$1" "cd '$ENGINE' && [ -s bin/$BIN ] && [ -s assets/engram_tokmap.bin ] && sha256sum bin/$BIN assets/engram_tokmap.bin 2>/dev/null | sha256sum | cut -d' ' -f1"; }
 sealed() { [ "${VERIFY:-0}" != 1 ] && on "$1" "cd '$2' 2>/dev/null && [ -f $3 ] && [ \"\$(cat $3)\" = \"\$(echo '$4'; $list)\" ]"; }
 
 # ------------------------------------------------------------------ 1. checks
@@ -72,11 +72,15 @@ ROCE_CIDR="${ROCE_CIDR:-}"; echo "  head address $HEAD_IP, networks between the 
 for i in 0 1 2 3; do
   n="${N[$i]}"
   on "$n" "ping -c1 -W2 $HEAD_IP >/dev/null" || die "$n cannot reach the head at $HEAD_IP"
-  on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DRAFT' '$DATA/weights-parts'"
+  on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DRAFT' '$DATA/weights-parts' && [ -w '$DATA' ] && [ -w '$ENGINE' ]" ||
+    die "$n: cannot write to $DATA. Set DATA to a folder that you can write to on all four Sparks"
+  # a re-run would replace the engine under a server that is answering people
+  [ "${NO_START:-0}" = 1 ] || [ -z "$(on "$n" "for p in /proc/[0-9]*; do case \"\$(readlink \$p/exe 2>/dev/null)\" in '$ENGINE/bin/$BIN'*) echo \$p;; esac; done")" ] ||
+    die "the server is running on $n from $DATA. Stop it first ($HERE/oceans14 stop), or use NO_START=1 to go through the steps without starting"
   # GiB still to come: weights 476, memory tables 48, draft file 8, and some room for the engine
-  need=12
+  need=12; ! on "$n" "[ -x '$ENGINE/bin/$BIN' ]" || need=2
   [ -n "${WEIGHTS:-}" ] || sealed "$n" "$MODEL" "$WSEAL" "$HF_REV" || need=$((need + $(on "$n" "d='$MODEL'; [ -f \"\$d/$WSEAL\" ] || d='$DATA/weights-parts'; g=\$(du -sL --block-size=1G \"\$d\" | cut -f1); echo \$((g < 476 ? 476 - g : 0))")))
-  sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $ENGINE_REV $i" || need=$((need + $(on "$n" "g=\$(du -s --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
+  sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $ENGINE_REV $i" || need=$((need + $(on "$n" "g=\$(du -sL --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
   sealed "$n" "$DRAFT" "$DSEAL" "$DRAFT_SHA" || need=$((need + 8))
   free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1" | tr -d ' ')"
   [ "$free" -ge "$need" ] || die "$n needs about $need GiB free for $DATA (has $free)"
@@ -98,7 +102,7 @@ if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA $(e
   echo "  building (about 10 minutes); log: $DATA/build.log"
   make -C "$ENGINE" -j"$(nproc)" all > "$DATA/build.log" 2>&1 || { tail -20 "$DATA/build.log"; die "the build failed"; }
   for b in $BIN pack_engram; do [ -x "$ENGINE/bin/$b" ] || die "the build made no bin/$b; see $DATA/build.log"; done
-  id="$(engine_id "${N[0]}")"; echo "$ENGINE_REV $FIX_SHA $id" > "$ENGINE/.oceans14-built"
+  id="$(engine_id "${N[0]}")" && [ -n "$id" ] || die "the engine folder has no word table (assets/engram_tokmap.bin)"; echo "$ENGINE_REV $FIX_SHA $id" > "$ENGINE/.oceans14-built"
 fi
 # The engine's table maker ignores a disk that fails at the very end. We build our own copy that stops there; his files stay as they are.
 if [ ! -x "$ENGINE/bin/pack_engram_checked" ]; then
@@ -205,12 +209,19 @@ say "4/7 Memory tables, 48 GB on each Spark (a few minutes)"
 tables() {
   local id="$HF_REV $ENGINE_REV $2"
   ! sealed "$1" "$ENGRAM" "$TSEAL" "$id" || return 0
+  local link; link="$(on "$1" "find '$ENGRAM' -name .cache -prune -o -type l -print -quit")" || return 1
+  # A seal from our first installers holds only the version. If the tables have the right headers and sizes, keep them.
+  if [ "${VERIFY:-0}" != 1 ] && on "$1" "[ \"\$(cat '$ENGRAM/$TSEAL' 2>/dev/null)\" = '$id' ] && cd '$ENGINE' && ./bin/pack_engram_checked --verify --out-dir '$ENGRAM' --tp-size 4 --rank $2 > '$DATA/engram.log' 2>&1"; then
+    [ -n "$link" ] || seal "$1" "$ENGRAM" "$TSEAL" "$id"; return
+  fi
+  # Never delete through a link: something else may be using those tables.
+  [ -z "$link" ] || { echo "  $1: $link is a link, so we did not touch its tables. Remove the link and run this again to make new ones" >&2; return 1; }
   on "$1" "rm -f '$ENGRAM'/engram-*.bin '$ENGRAM'/*.tmp '$ENGRAM/$TSEAL'; cd '$ENGINE' && ./bin/pack_engram_checked --model-dir '$MODEL' --out-dir '$ENGRAM' --tp-size 4 --rank $2 > '$DATA/engram.log' 2>&1" &&
     seal "$1" "$ENGRAM" "$TSEAL" "$id"
 }
 pids=()
 for i in 0 1 2 3; do tables "${N[$i]}" $i & pids+=($!); done
-bad=0; for i in 0 1 2 3; do wait "${pids[$i]}" && echo "  ${N[$i]} ready" || { echo "  ${N[$i]} failed; see $DATA/engram.log there"; bad=1; }; done
+bad=0; for i in 0 1 2 3; do wait "${pids[$i]}" && echo "  ${N[$i]} ready" || { echo "  ${N[$i]} failed; see the message above or $DATA/engram.log there"; bad=1; }; done
 [ $bad = 0 ] || die "the memory tables are not complete; fix the problem and run this again"
 
 # ------------------------------------------------------------------ 5. draft file
@@ -249,9 +260,10 @@ chmod +x "$HERE/oceans14"; echo "  $CONF"
 # ------------------------------------------------------------------ 7. start
 if [ "${NO_START:-0}" = 1 ]; then say "Done. Start with: $HERE/oceans14 start"; exit 0; fi
 say "7/7 Start and a short test"
+export O14_START_ID="$(date +%s)-$$-$RANDOM"   # marks the server we start here; the cleanup below stops only that one
 "$HERE/oceans14" start
 . "$HERE/profiles/oceans14-tp4.env"; [ "$BIND" != 0.0.0.0 ] || BIND=127.0.0.1
-trap 'trap "" INT TERM HUP; "$HERE/oceans14" stop || true' EXIT; trap 'exit 130' INT TERM HUP   # don't leave a server running that failed its test
+trap 'trap "" INT TERM HUP; "$HERE/oceans14" undo || true' EXIT; trap 'exit 130' INT TERM HUP   # don't leave a server running that failed its test
 bash "$HERE/tools/smoke.sh" "$BIND" "$PORT" || die "the short test failed, so the server is being stopped. See $DATA/engine.log on each Spark"
 trap - EXIT INT TERM HUP
 say "Ready. Stop: $HERE/oceans14 stop   Start: $HERE/oceans14 start"

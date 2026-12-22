@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ocean's 14 on four DGX Sparks. Run on the head: oceans14 start | stop | status | logs
+# Ocean's 14 on four DGX Sparks. Run on the head: oceans14 start | stop | restart | status | logs
 set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 CONF="${O14_CONF:-$HOME/.config/oceans14.conf}"
@@ -12,10 +12,15 @@ on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$n" "$
 # Finds the engine by its file, because "pkill -x" can't match a program name longer than 15 letters.
 PIDS="for p in /proc/[0-9]*; do e=\$(readlink \$p/exe 2>/dev/null) || continue; case \"\$e\" in '$DATA/engine/bin/$BIN'*) echo \${p#/proc/};; esac; done"
 
+# Every start marks its processes with its own number, so cleaning up after it can't touch a server that someone else started.
+ID="${O14_START_ID:-$(date +%s)-$$-$RANDOM}"
+MINE="for p in /proc/[0-9]*; do if grep -qzxsF 'O14_START=$ID' \$p/environ; then echo \${p#/proc/}; fi; done"
+
+# stop [PROCESSES]: everything that runs from this folder, or only what "$MINE" finds
 stop() {
-  local n bad=""
+  local n bad="" find="${1:-$PIDS}"
   for n in "${N[@]}"; do
-    on "$n" "p=\$($PIDS); [ -z \"\$p\" ] || { kill \$p; for i in \$(seq 20); do [ -n \"\$($PIDS)\" ] || exit 0; sleep 1; done; kill -9 \$p; sleep 1; [ -z \"\$($PIDS)\" ]; }" \
+    on "$n" "p=\$($find); [ -z \"\$p\" ] || { kill \$p; for i in \$(seq 20); do [ -n \"\$($find)\" ] || exit 0; sleep 1; done; kill -9 \$($find); sleep 1; [ -z \"\$($find)\" ]; }" \
       || bad+=" $n"
   done
   [ -z "$bad" ] || die "could not stop the engine, or could not check it, on:$bad"
@@ -33,14 +38,15 @@ same_engine() {
 alive() { local n; for n in "${N[@]}"; do [ -n "$(on "$n" "$PIDS")" ] || { logs 8; die "the engine stopped on $n"; }; done; }
 
 # after a failed or interrupted start: stop what it launched, on every Spark that answers
-undo() { local rc=$?; trap - EXIT; trap '' INT TERM HUP; echo "The start failed; stopping the engine again" >&2; (stop) || true; exit $rc; }
+undo() { local rc=$?; trap - EXIT; trap '' INT TERM HUP; echo "The start failed; stopping the engine again" >&2; (stop "$MINE") || true; exit $rc; }
 
 start() {
-  exec 9> "$CONF.lock"; flock -n 9 || die "another start is still running"
+  exec 9> "$DATA/.start.lock"; flock -n 9 || die "another start is still running"
   same_engine
-  stop
   local n busy
   for n in "${N[@]}"; do
+    busy="$(on "$n" "$PIDS")" || die "cannot check $n"
+    [ -z "$busy" ] || die "already running on $n from $DATA. Nothing was changed. Use: oceans14 restart, or oceans14 stop"
     busy="$(on "$n" 'nvidia-smi --query-compute-apps=pid,name --format=csv,noheader')" || die "cannot check $n"
     [ -z "$busy" ] || die "the GPU on $n is in use: $busy"
     [ -z "${DSV41_MTP_OVERLAY_HOT:-}" ] || on "$n" "[ -f '$DSV41_MTP_OVERLAY_HOT' ]" || die "the draft file is missing on $n. Run install.sh again, or remove its two lines from the profile"
@@ -57,7 +63,7 @@ print(" ".join(shlex.quote(k + "=" + v) for k, v in s.items()))' "$DATA/engine/$
   trap undo EXIT; trap 'exit 130' INT TERM HUP
   for i in 0 1 2 3; do
     more=""; [ $i != 0 ] || more="--host $BIND --port $PORT"; [ -z "$MAX_SEQ_LEN" ] || more+=" --max-seq-len $MAX_SEQ_LEN"
-    on "${N[$i]}" "cd '$DATA/engine' && { env $set nohup setsid '$DATA/engine/bin/$BIN' --spark-fast --tp-size 4 --rank $i --head-ip $HEAD_IP --rdma-port $LINK_PORT \
+    on "${N[$i]}" "cd '$DATA/engine' && { env O14_START=$ID $set nohup setsid '$DATA/engine/bin/$BIN' --spark-fast --tp-size 4 --rank $i --head-ip $HEAD_IP --rdma-port $LINK_PORT \
       --model-dir '$DATA/weights' --engram-dir '$DATA/engram' --tokmap assets/engram_tokmap.bin $more > '$DATA/engine.log' 2>&1 < /dev/null & }" || die "cannot start on ${N[$i]}"
     [ $i != 0 ] || sleep 0.5
   done
@@ -75,7 +81,9 @@ logs() { local i; for i in 0 1 2 3; do echo "--- ${N[$i]}"; on "${N[$i]}" "tail 
 case "${1:-}" in
   start) start ;;
   stop) stop; echo stopped ;;
+  restart) same_engine; stop; start ;;
+  undo) stop "$MINE" ;;   # used by install.sh: stops only the start that has its O14_START_ID
   status) for n in "${N[@]}"; do echo "$n: $(on "$n" "[ -n \"\$($PIDS)\" ] && echo running || echo stopped")"; done; curl -s -m 2 "http://$LOCAL:$PORT/health" || true; echo ;;
   logs) logs "${2:-40}" ;;
-  *) echo "usage: oceans14 start | stop | status | logs [LINES]"; exit 2 ;;
+  *) echo "usage: oceans14 start | stop | restart | status | logs [LINES]"; exit 2 ;;
 esac

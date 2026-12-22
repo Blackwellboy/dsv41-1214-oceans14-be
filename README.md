@@ -113,7 +113,8 @@ NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash ~/oceans14/
 It checks the four Sparks and the network between them, adds the fix and builds the engine, downloads the weights and checks them against
 their published hashes, copies both to the other three, makes the engine's memory tables, fetches
 Robert's draft file, starts the server and runs a
-short test. It is safe to run again: finished steps are skipped.
+short test. It is safe to run again: finished steps are skipped. While the server runs from that folder, a re-run stops before changing
+anything; stop the server first, or use `NO_START=1`.
 
 A re-run looks only at the size and times of the files, which takes a second or so. If one changed or is missing, that Spark's 48 weight files
 are checked against their hashes and only the damaged ones are fetched again; damaged memory tables are made again. Damage that
@@ -134,7 +135,7 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
-we already had. The checks and repairs of damaged files were added after that run and tested only on small stand-in files, not yet on
+we already had. The checks and repairs of damaged files, and the rules for re-runs, were added after that run and tested only on small stand-in files, not yet on
 real Sparks. The draft file's download and copying, and the engine build with our fix, were checked on our four Sparks. **Not yet
 tested on real Sparks:** the full download and copying of the weights, and making the memory tables inside
 the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
@@ -149,7 +150,11 @@ cd ~/oceans14
 ./oceans14 status
 ./oceans14 logs
 ./oceans14 stop
+./oceans14 restart
 ```
+
+`start` never stops a server that is already running from the same folder; use `restart` for that. If a start or the installer's short test
+fails, only the processes of that start are stopped. `stop` stops everything that runs from the folder.
 
 Settings are in `profiles/oceans14-tp4.env`: port, engine preset, longest conversation, and any of the engine's own `DSV41_*`
 settings. The server answers on the head only; to open it to your network, set `BIND=0.0.0.0` and read [Security](#security) first. For coding agents, try the engine's `configs/interactive_agent_flags.json` preset.

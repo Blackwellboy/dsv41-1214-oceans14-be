@@ -73,7 +73,7 @@ temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and
   limit: in our tests a text of 260,000 tokens could be right and a shorter one wrong. Real text below 230,000 tokens was not tested.
 - The 4-bit shortcut above is not the main cause: with the 4-bit settings off, temperature 0 was also right for 17 of 20. We don't know yet
   whether it is the model or the engine.
-- These tests ran with Robert's optional draft file loaded.
+- These tests ran with Robert's draft file loaded.
 
 ## What you need
 

@@ -60,26 +60,30 @@ To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
 ## Long chats
 
-<!-- PENDING: results of the fixed build go here. Drop the warning below and under Known limits only if the 44 long reads pass. -->
 The installer adds one fix to Robert's engine, [`patches/long-chat-fix.patch`](patches/long-chat-fix.patch). While reading a prompt, some
 later layers reuse a list, made by an earlier layer, of the places in the text worth looking at. In v2.0.0 a later layer could pick up the
 list of an earlier token, and then miss a detail. With the fix every layer uses the list of its own token.
 
-**Before the fix:** on 22 December 2026 we hid one code in each of 20 long texts (130,000 to 260,000 tokens) and asked for it. Each text was read once at
-temperature 0, then asked for 10 more times with temperature 1, `top_p` 0.95 and `top_k` 20.
+On 22 December 2026 we hid one code in each long text and asked for it, once at temperature 0 and then 10 more times with
+temperature 1, `top_p` 0.95 and `top_k` 20:
 
 | Right answers | Temperature 0 | Temperature 1 |
 |---|---:|---:|
-| All 20 texts (17 of them random words, which is harder than normal text) | 17 of 20 | 172 of 200 |
-| The 3 real texts, about 235,000 to 240,000 tokens | 3 of 3 | 26 of 30 |
+| 20 texts of 130,000 to 260,000 tokens, before the fix | 17 of 20 | 172 of 200 |
+| The same 20 texts, with the fix | 20 of 20 | 200 of 200 |
+| 24 other texts of real writing and code, 105,000 to 245,000 tokens, with the fix | 24 of 24 | 240 of 240 |
 
-- A wrong answer doesn't look like "I don't know". It can be a made-up code or a piece of text from elsewhere in the prompt.
-- It didn't depend on length alone: a text of 260,000 tokens could be right and a shorter one wrong. The engine reads a prompt in steps of
-  up to 16,384 tokens, and what counted was the size of the last step. By the source, new text of about 2,700 tokens or more
-  could be affected.
-- **Until our tests of the fix are complete, double-check exact details from long prompts**, and use temperature 0 when you look one up.
-- The 4-bit shortcut above is not the main cause: with the 4-bit settings off, temperature 0 was also right for 17 of 20.
-- These tests ran with Robert's draft file loaded.
+- Of the 20 texts, 17 are random words, which is harder than normal text, and 3 are real writing and code.
+- On 12 prompts, the fixed engine was as sure of the right answer as a slow mode that skips no work.
+- Before the fix, a wrong answer could be a made-up code or a piece of text from elsewhere in the prompt. It depended on the size of the
+  engine's last reading step, not on length alone. By the source, new text of about 2,700 tokens or more could be affected.
+- The fix didn't slow down reading in our tests.
+- This is a simple test: finding one line. We haven't tested harder work, such as joining facts from several places.
+<!-- WARNING-START: remove when release-check.sh has passed on the installer's own build -->
+- **These results come from a test build with the same fix behind a switch, plus other changes of ours that were turned off.** The
+  installer's own build has not been tested yet, so double-check exact details from long prompts for now.
+<!-- WARNING-END -->
+- All of these tests ran with Robert's draft file loaded.
 
 ## What you need
 

@@ -29,7 +29,8 @@ thinking off. Your numbers will move with the network, clocks and cooling.
 | 8 users, total, average of 2 runs | 160.1 | 289.5 |
 
 Measured on the engine this installer builds. Every user and every run had a different prompt, with answers of up to 800 tokens (`tools/bench.sh`). The 8-user totals include
-the time to read the prompts.
+the time to read the prompts. They were measured while the engine still read several prompts together, which this release now turns
+off (see [Known limits](#known-limits)), so expect somewhat lower totals.
 
 This is with Robert's draft file, which helps the engine guess the next words; the model still checks every guess. We didn't compare
 with and without it on this build. Robert made it for the original DeepSeek weights.
@@ -190,6 +191,9 @@ Turn thinking on or off per request with
 
 ## Known limits
 
+- Prompts are read one at a time, so when several arrive at once, the later ones start more slowly. Reading them together
+  (`DSV41_BATCH_PACKED_PREFILL=1`, the preset's own setting) has a fault in v2.0.0: a user can get another user's rows from the word
+  tables. We found it in the source and haven't measured what it does to answers. One user at a time was never affected.
 - The first long prompt after a start is read more slowly: 8,060 tokens per second for 32K tokens, against 14,560 for the next one.
 - `/v1/completions` takes prompts as token IDs only when the JSON has no space after `"prompt":`. Many clients write that
   space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.

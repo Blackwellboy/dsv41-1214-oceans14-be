@@ -131,7 +131,7 @@ Turn thinking on or off per request with
   **doesn't let you host this model for other people**, paid or free: no public demos, bots or APIs. Read it on the
   model page before you download.
 - The model is uncensored. You are responsible for what you do with it.
-- The model fills almost all of each Spark's memory. Close desktop sessions and other containers.
+- The model fills almost all of each Spark's memory: about 12 GiB stayed free on ours after a set of tests. Close desktop sessions and other containers.
 - Keep the Sparks cool, under about 88 °C.
 
 ## Known limits
@@ -142,6 +142,8 @@ Turn thinking on or off per request with
 - The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
 - A prompt and its reply together can be up to 270,336 tokens. Longer requests get a clear 400 error and the server stays up.
   A prompt of 250,000 tokens was answered correctly (one test).
+- Two chats of more than 135,000 tokens can run at once. While the Sparks read two 138K prompts, a short chat sent at the same time
+  waited 11 to 15 seconds for its answer to start.
 - The engine has no setting for a default `top_p` or `top_k`, only for temperature (`DSV41_DEFAULT_TEMPERATURE`). We send
   `top_p` 0.95 and `top_k` 20 with each request.
 - `/v1/models` lists `deepseek-v4.1-flash-1214`, but the engine answers to any model name.

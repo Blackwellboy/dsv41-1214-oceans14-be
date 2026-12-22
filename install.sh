@@ -10,7 +10,6 @@ ENGINE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"   # ALDRISE Engine DSV41 v
 HF_REPO="dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED"
 HF_REV="01c54b3f3a9c33dae654f06f91df1248471afce0"
 ENGINE="$DATA/engine"; MODEL="$DATA/weights"; ENGRAM="$DATA/engram"; BIN=aldrise_dsv41_v2
-NEED_GB=650   # weights 476 GiB, plus room for the memory tables and the engine's packed copy
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 read -r -a N <<< "${NODES:-}"
@@ -59,11 +58,12 @@ ROCE_CIDR="${ROCE_CIDR:-}"; echo "  head address $HEAD_IP, networks between the 
 for n in "${N[@]}"; do
   on "$n" "ping -c1 -W2 $HEAD_IP >/dev/null" || die "$n cannot reach the head at $HEAD_IP"
   on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DATA/weights-parts'"
-  if ! on "$n" "[ -f '$MODEL/.oceans14-weights' ]"; then
-    free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1; du -s --block-size=1G '$DATA' | cut -f1" | awk '{s+=$1} END {print s}')"
-    if [ -n "${WEIGHTS:-}" ]; then need=$((NEED_GB - 476)); else need=$NEED_GB; fi
-    [ "$free" -ge "$need" ] || die "$n needs about $need GiB for $DATA (has $free)"
-  fi
+  # GiB still to come: weights 476, memory tables 48, and some room for the engine
+  need=12
+  [ -n "${WEIGHTS:-}" ] || on "$n" "[ -f '$MODEL/.oceans14-weights' ]" || need=$((need + 476 - $(on "$n" "du -s --block-size=1G '$DATA/weights-parts' | cut -f1")))
+  on "$n" "[ -f '$ENGRAM/.oceans14-packed' ]" || need=$((need + 48))
+  free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1" | tr -d ' ')"
+  [ "$free" -ge "$need" ] || die "$n needs about $need GiB free for $DATA (has $free)"
 done
 
 # ------------------------------------------------------------------ 2. engine
@@ -126,7 +126,7 @@ print(next((l.split("/")[0] for l in sys.stdin if any(ipaddress.ip_interface(l.s
 done
 
 # ------------------------------------------------------------------ 4. memory tables
-say "4/6 Memory tables, one part per Spark"
+say "4/6 Memory tables, 48 GB on each Spark (a few minutes)"
 pids=()
 for i in 0 1 2 3; do
   on "${N[$i]}" "[ \"\$(cat '$ENGRAM/.oceans14-packed' 2>/dev/null)\" = '$HF_REV $ENGINE_REV $i' ] || { cd '$ENGINE' && ./bin/pack_engram --model-dir '$MODEL' --out-dir '$ENGRAM' --tp-size 4 --rank $i > '$DATA/engram.log' 2>&1 && echo '$HF_REV $ENGINE_REV $i' > '$ENGRAM/.oceans14-packed'; }" &

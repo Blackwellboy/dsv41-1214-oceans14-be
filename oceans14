@@ -40,7 +40,7 @@ print(" ".join(shlex.quote(k + "=" + v) for k, v in s.items()))' "$DATA/engine/$
   case "$BIND" in 127.*|localhost) ;; *) echo "WARNING: open to your network on $BIND. The server has no password";; esac
   for i in 0 1 2 3; do
     more=""; [ $i != 0 ] || more="--host $BIND --port $PORT"; [ -z "$MAX_SEQ_LEN" ] || more+=" --max-seq-len $MAX_SEQ_LEN"
-    on "${N[$i]}" "cd '$DATA/engine' && { env $set nohup setsid '$DATA/engine/bin/$BIN' --tp-size 4 --rank $i --head-ip $HEAD_IP --rdma-port $LINK_PORT \
+    on "${N[$i]}" "cd '$DATA/engine' && { env $set nohup setsid '$DATA/engine/bin/$BIN' --spark-fast --tp-size 4 --rank $i --head-ip $HEAD_IP --rdma-port $LINK_PORT \
       --model-dir '$DATA/weights' --engram-dir '$DATA/engram' --tokmap assets/engram_tokmap.bin $more > '$DATA/engine.log' 2>&1 < /dev/null & }" || die "cannot start on ${N[$i]}"
     [ $i != 0 ] || sleep 0.5
   done

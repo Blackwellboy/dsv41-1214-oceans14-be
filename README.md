@@ -26,7 +26,7 @@ Robert's published numbers for the engine, on the original DeepSeek weights, are
 - 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.
 - One switch, with every connected ConnectX-7 port on a network that all four Sparks share, MTU 9000.
 - SSH without a password from the head to all four, itself included, with the same user name and home folder.
-- About **650 GiB** free on every Spark.
+- About **540 GiB** free on every Spark: 476 GiB for the weights and 48 GB for the engine's memory tables.
 - On every Spark: `sudo apt install libibverbs-dev ibverbs-providers rsync python3`. On the head also: `git make g++ curl`
   and the Hugging Face command line tool (`pip install -U 'huggingface_hub[cli]'`).
 

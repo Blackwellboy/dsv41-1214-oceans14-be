@@ -1,3 +1,5 @@
+<!-- BANNER: save it as charts/banner.png, then replace this line with: ![Ocean's 14: DeepSeek V4.1 1214 uncensored on four DGX Sparks](charts/banner.png) -->
+
 # DSV4.1-1214 Ocean's 14 B.E. (Blackwellboy Edition)
 
 Uncensored **DeepSeek-V4.1-Flash-1214** on **four DGX Sparks**, running on Robert Aldridge's
@@ -118,6 +120,14 @@ Turn thinking on or off per request with
 - The model is uncensored. You are responsible for what you do with it.
 - The model fills almost all of each Spark's memory. Close desktop sessions and other containers.
 - Keep the Sparks cool, under about 88 °C.
+
+## Known limits
+
+- The first long prompt after a start is read more slowly: 8,927 tokens per second for 26K tokens, against 15,953 for the next one.
+- `/v1/completions` takes prompts as token IDs only when the JSON has no space after `"prompt":`. Many clients write that
+  space and get a 400 error; in Python, use `json.dumps(body, separators=(",", ":"))`. Text prompts are not affected.
+- The memory tables belong to one engine version. Tables made by an older version are refused, so the installer makes its own.
+- We tested up to 8 users at once and prompts of up to 131K tokens with this setup. Longer prompts are less tested.
 
 ## Credits
 

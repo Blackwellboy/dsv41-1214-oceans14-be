@@ -70,7 +70,8 @@ To turn it off, add `export DSV41_PF_MOE_FP4=0` to `profiles/oceans14-tp4.env`.
 
 ## Long chats
 
-The installer adds one fix to Robert's engine, [`patches/long-chat-fix.patch`](patches/long-chat-fix.patch). While reading a prompt, some
+The installer adds three fixes of ours to Robert's engine (the other two are under [Changes](#changes)). This part is about
+[`patches/long-chat-fix.patch`](patches/long-chat-fix.patch). While reading a prompt, some
 later layers reuse a list, made by an earlier layer, of the places in the text worth looking at. In v2.0.0 a later layer could pick up the
 list of an earlier token, and then miss a detail. With the fix every layer uses the list of its own token.
 
@@ -214,6 +215,14 @@ Turn thinking on or off per request with
 - `/v1/models` lists `deepseek-v4.1-flash-1214`, but the engine answers to any model name.
 
 ## Changes
+
+**Second update (draft, not tested on real Sparks yet).** It builds the engine again, about 10 minutes. In the `oceans14` folder: `git pull`,
+`./oceans14 stop`, then run `install.sh` as you did the first time.
+
+- [`server-stops.patch`](patches/server-stops.patch): three of the four Sparks could quit when a chat went on after a request for
+  `logprobs`, or after its first message was sent again for a one-token answer. Until you update, a restart brings the server back.
+- [`long-chat-beside-others.patch`](patches/long-chat-beside-others.patch): with `DSV41_BATCH_SLOT_MAX_SEQ` below its default here, a chat longer than
+  that got wrong word-table rows while someone else was being answered. The default setting was not affected.
 
 **22 December 2026, first update.** To get it, run `git pull` in the `oceans14` folder, then `./oceans14 restart`.
 

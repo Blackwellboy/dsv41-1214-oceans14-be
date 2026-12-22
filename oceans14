@@ -29,7 +29,7 @@ stop() {
 # A mix of engine versions could give wrong answers without an error. So all four must have exactly the files the installer finished with.
 same_engine() {
   local n fix id; read -r _ fix id 2>/dev/null < "$DATA/engine/.oceans14-built" || true
-  [ -n "${id:-}" ] && [ "$fix" = "$(sha256sum "$HERE/patches/long-chat-fix.patch" | cut -d' ' -f1)" ] || die "the engine is not finished or is from another version of this release. Run install.sh again"
+  [ -n "${id:-}" ] && [ "$fix" = "$(cat "$HERE"/patches/*.patch | sha256sum | cut -d' ' -f1)" ] || die "the engine is not finished or is from another version of this release. Run install.sh again"
   for n in "${N[@]}"; do
     [ "$(on "$n" "cd '$DATA/engine' && sha256sum bin/$BIN assets/engram_tokmap.bin | sha256sum | cut -d' ' -f1")" = "$id" ] || die "$n has a different engine, or can't be reached. Nothing was started or stopped. Run install.sh again"
   done

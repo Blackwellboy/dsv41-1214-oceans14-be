@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="${DATA:-$HOME/oceans14-data}"; CONF="${O14_CONF:-$HOME/.config/oceans14.conf}"
 ENGINE_REPO="${ENGINE_REPO:-https://github.com/Aldrise/aldrise-dsv41-spark.git}"
 ENGINE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"   # ALDRISE Engine DSV41 v2.0.0
-FIX="$HERE/patches/long-chat-fix.patch"; FIX_SHA="e51946df3d30d16a5892ba51d48a72d5d00c331e6ffae89ee676d3db1e43dba0"   # our change on top; see the README
+FIX="$HERE/patches"; FIX_SHA="107c7e3748eca4b0a00a89a0bea3e8b23db331283d1a62aa8f8c0e5a335ed50b"   # our fixes on top, all files as one hash; see the README
 HF_REPO="dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED"
 HF_REV="01c54b3f3a9c33dae654f06f91df1248471afce0"
 DRAFT_REPO="ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121"; DRAFT_REV="5e48eb38e017e0d0d1ff4dcfc5a2e49829437437"
@@ -87,18 +87,18 @@ for i in 0 1 2 3; do
 done
 
 # ------------------------------------------------------------------ 2. engine
-say "2/7 Engine: ALDRISE DSV41 v2.0.0 with our long-chat fix, built from source"
+say "2/7 Engine: ALDRISE DSV41 v2.0.0 with our fixes, built from source"
 if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA $(engine_id "${N[0]}")" ]; then
   rm -f "$ENGINE/.oceans14-built" "$ENGINE/bin/$BIN"   # from here on oceans14 refuses to start until all of this is done
-  sha256sum -c --status - <<< "$FIX_SHA  $FIX" || die "$FIX is missing or changed; download this repository again"
+  [ "$(cat "$FIX"/*.patch | sha256sum | cut -d' ' -f1)" = "$FIX_SHA" ] || die "a file in $FIX is missing or changed; download this repository again"
   [ -d "$ENGINE/.git" ] || git clone -q "$ENGINE_REPO" "$ENGINE" || die "could not download the engine from $ENGINE_REPO"
   git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || git -C "$ENGINE" fetch -q origin
   git -C "$ENGINE" checkout -q --detach "$ENGINE_REV" || die "the engine download doesn't have version $ENGINE_REV"
-  # an earlier run may have applied it already
-  if ! git -C "$ENGINE" apply -R --check "$FIX" 2>/dev/null; then
-    git -C "$ENGINE" apply --check "$FIX" || die "the long-chat fix doesn't fit the source in $ENGINE. Move that folder away and run this again"
-    rm -rf "$ENGINE/build"; git -C "$ENGINE" apply "$FIX"   # it changes a shared header: build everything again
-  fi
+  for p in "$FIX"/*.patch; do
+    ! git -C "$ENGINE" apply -R --check "$p" 2>/dev/null || continue   # an earlier run applied it already
+    git -C "$ENGINE" apply --check "$p" || die "$p doesn't fit the source in $ENGINE. Move that folder away and run this again"
+    rm -rf "$ENGINE/build"; git -C "$ENGINE" apply "$p"   # they change shared headers: build everything again
+  done
   echo "  building (about 10 minutes); log: $DATA/build.log"
   make -C "$ENGINE" -j"$(nproc)" all > "$DATA/build.log" 2>&1 || { tail -20 "$DATA/build.log"; die "the build failed"; }
   for b in $BIN pack_engram; do [ -x "$ENGINE/bin/$b" ] || die "the build made no bin/$b; see $DATA/build.log"; done

@@ -108,7 +108,7 @@ short test. It is safe to run again: finished steps are skipped.
 
 A re-run looks only at the size and times of the files, which takes a second or so. If one changed or is missing, that Spark's 48 weight files
 are checked against their hashes and only the damaged ones are fetched again; damaged memory tables are made again. Damage that
-leaves size and times as they were, such as a failing disk, is found only with `VERIFY=1`. `oceans14 start` doesn't check files.
+leaves size and times as they were, such as a failing disk, is found only with `VERIFY=1`. `oceans14 start` checks that all four Sparks have the same engine, but doesn't check the weights or tables.
 The hashes cover the 48 weight files. The small files next to them, such as `config.json`, are only compared between the Sparks.
 
 | Option | Default | Meaning |

@@ -21,6 +21,13 @@ Our own measurements of this build are not in yet.
 Robert's published numbers for the engine, on the original DeepSeek weights, are in
 [his README](https://github.com/Aldrise/aldrise-dsv41-spark#readme).
 
+## Precision
+
+The weights are used as published. By our reading of the engine's source, the preset we use (`golden_w70_flags.json`) takes
+two shortcuts while **reading prompts**: the experts work with 4-bit activations where the model's reference code uses
+8-bit (`DSV41_PF_MOE_FP4=1`), and in larger chunks the Sparks exchange expert results in 8-bit. So we don't call this build
+lossless. We haven't yet measured what this does to answers.
+
 ## What you need
 
 - 4x DGX Spark on DGX OS with CUDA 13 and the same driver, called **spark-head** and **spark-worker-1** to **-3** below.

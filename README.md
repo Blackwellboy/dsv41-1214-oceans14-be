@@ -78,7 +78,7 @@ temperature 1, `top_p` 0.95 and `top_k` 20:
 - Before the fix, a wrong answer could be a made-up code or a piece of text from elsewhere in the prompt. It depended on the size of the
   engine's last reading step, not on length alone. By the source, new text of about 2,700 tokens or more could be affected.
 - The fix didn't slow down reading in our tests.
-- This is a simple test: finding one line. We haven't tested harder work, such as joining facts from several places.
+- This is a simple test: one user, one hidden line. We haven't tested harder work, such as joining facts from several places.
 <!-- WARNING-START: remove when release-check.sh has passed on the installer's own build -->
 - **These results come from a test build with the same fix behind a switch, plus other changes of ours that were turned off.** The
   installer's own build has not been tested yet, so double-check exact details from long prompts for now.

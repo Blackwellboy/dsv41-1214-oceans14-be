@@ -4,7 +4,8 @@ DSV4.1-1214 Ocean's 14 B.E. (Blackwellboy Edition). Copyright 2026 Blackwellboy.
 
 **Engine.** Not included. The installer downloads ALDRISE Engine DSV41 v2.0.0 (commit
 `b8a84a277d4493f29ec34c7960e5256bf1a00f31`) from https://github.com/Aldrise/aldrise-dsv41-spark and builds it on your Spark,
-unmodified. Copyright 2026 Aldridge Research in Intelligent Systems Engineering (ALDRISE), Apache License 2.0. The licence
+unmodified. It also builds a changed copy of the engine's `tools/pack_engram.cpp` as `bin/pack_engram_checked`, which stops when
+the disk fails to store a table. Copyright 2026 Aldridge Research in Intelligent Systems Engineering (ALDRISE), Apache License 2.0. The licence
 text is in `licenses/Apache-2.0.txt`, and the engine's own LICENSE and NOTICE files come with the download. It uses NVIDIA CUDA
 libraries installed on your Spark, which are under NVIDIA's own terms.
 

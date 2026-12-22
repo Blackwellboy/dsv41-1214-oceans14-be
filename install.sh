@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ocean's 14 installer (four DGX Sparks on one switch). Run on the head Spark. Safe to re-run: finished steps are skipped.
 #   NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash install.sh
-# Options: DATA (default ~/oceans14-data, same path on every Spark), WEIGHTS (weights you already have), HEAD_IP, ROCE_CIDR, NO_START=1
+# Options: DATA (default ~/oceans14-data, same path on every Spark), WEIGHTS (weights you already have), HEAD_IP, ROCE_CIDR, NO_START=1, VERIFY=1 (check everything again)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="${DATA:-$HOME/oceans14-data}"; CONF="${O14_CONF:-$HOME/.config/oceans14.conf}"
@@ -17,6 +17,15 @@ read -r -a N <<< "${NODES:-}"
 case "$DATA" in *[!A-Za-z0-9/._-]*) die "DATA must be a plain path without spaces";; esac
 on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$n" "$*"; }
 export RSYNC_RSH="ssh -o BatchMode=yes"
+
+# A finished folder gets a seal: a note inside with its version and the size and times of every file. Re-runs compare only that,
+# which takes a second. A file that changed, vanished or was swapped breaks the seal, and then the folder is checked in full.
+WSEAL=.oceans14-weights; TSEAL=.oceans14-packed
+files="find -L . -name .cache -prune -o -type f ! -name '.oceans14-*'"
+list="$files -printf '%s %T@ %C@ %P\n' | LC_ALL=C sort"
+# seal NODE FOLDER SEAL VERSION; "sync" also reports a disk that failed to store what was written
+seal() { on "$1" "set -e -o pipefail; cd '$2'; $files -print0 | xargs -0 -r sync -d; { echo '$4'; $list; } > $3.new; mv $3.new $3"; }
+sealed() { [ "${VERIFY:-0}" != 1 ] && on "$1" "cd '$2' 2>/dev/null && [ -f $3 ] && [ \"\$(cat $3)\" = \"\$(echo '$4'; $list)\" ]"; }
 
 # ------------------------------------------------------------------ 1. checks
 say "1/6 Checking the four Sparks"
@@ -55,13 +64,14 @@ if good: print(ips[good[0]], ",".join(map(str, good)), int(low))' "${N[0]}")"
   [ "$low" = 0 ] || echo "  (set MTU 9000 on every ConnectX-7 port for full speed)"
 fi
 ROCE_CIDR="${ROCE_CIDR:-}"; echo "  head address $HEAD_IP, networks between the Sparks: ${ROCE_CIDR:-direct cables}"
-for n in "${N[@]}"; do
+for i in 0 1 2 3; do
+  n="${N[$i]}"
   on "$n" "ping -c1 -W2 $HEAD_IP >/dev/null" || die "$n cannot reach the head at $HEAD_IP"
   on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DATA/weights-parts'"
   # GiB still to come: weights 476, memory tables 48, and some room for the engine
   need=12
-  [ -n "${WEIGHTS:-}" ] || on "$n" "[ -f '$MODEL/.oceans14-weights' ]" || need=$((need + 476 - $(on "$n" "du -s --block-size=1G '$DATA/weights-parts' | cut -f1")))
-  on "$n" "[ -f '$ENGRAM/.oceans14-packed' ]" || need=$((need + 48))
+  [ -n "${WEIGHTS:-}" ] || sealed "$n" "$MODEL" "$WSEAL" "$HF_REV" || need=$((need + $(on "$n" "d='$MODEL'; [ -f \"\$d/$WSEAL\" ] || d='$DATA/weights-parts'; g=\$(du -sL --block-size=1G \"\$d\" | cut -f1); echo \$((g < 476 ? 476 - g : 0))")))
+  sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $ENGINE_REV $i" || need=$((need + $(on "$n" "g=\$(du -s --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
   free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1" | tr -d ' ')"
   [ "$free" -ge "$need" ] || die "$n needs about $need GiB free for $DATA (has $free)"
 done
@@ -77,61 +87,113 @@ if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV" ]; then
   for b in $BIN pack_engram; do [ -x "$ENGINE/bin/$b" ] || die "the build made no bin/$b; see $DATA/build.log"; done
   echo "$ENGINE_REV" > "$ENGINE/.oceans14-built"
 fi
+# The engine's table maker ignores a disk that fails at the very end. We build our own copy that stops there; his files stay as they are.
+if [ ! -x "$ENGINE/bin/pack_engram_checked" ]; then
+  src="$(sed 's|^    ::fdatasync(dst_fd);$|    if (::fdatasync(dst_fd) != 0) { std::perror("Error: the disk did not store the table"); ::close(dst_fd); ::close(src_fd); ::unlink(tmp_path); return false; }|' "$ENGINE/tools/pack_engram.cpp")"
+  [[ "$src" == *"did not store the table"* ]] || die "the engine's table maker is not the version we know"
+  g++ -O3 -std=c++17 -x c++ - -o "$ENGINE/bin/pack_engram_checked.new" <<< "$src" || die "could not build the table maker"
+  mv "$ENGINE/bin/pack_engram_checked.new" "$ENGINE/bin/pack_engram_checked"
+fi
 for n in "${N[@]:1}"; do rsync -a --exclude .git --exclude /build "$ENGINE/" "$n:$ENGINE/" || die "could not copy the engine to $n"; done
 echo "  in $ENGINE on all four"
 
 # ------------------------------------------------------------------ 3. weights
 say "3/6 Weights: $HF_REPO (476 GiB)"
 # The engine would load the stock model just as happily, so every Spark must prove by file hashes that it has these weights.
-check() { ssh -o BatchMode=yes "$1" "cd '$2' && xargs -P 8 -d '\n' -n 6 sh -c 'printf \"%s\\n\" \"\$@\" | sha256sum -c --status -' _" < "$HERE/weights.sha256"; }
-ready() { [ "$(on "$1" "cat '$MODEL/.oceans14-weights' 2>/dev/null")" = "$HF_REV" ]; }
-# WEIGHTS: use a folder you already have. It stays as it is: we make a folder of links to it, with our mark inside.
+# hash NODE FOLDER: compares all 48 weight files with their published hashes; the names of missing or damaged ones go in BAD
+hash() {
+  local out; BAD=()
+  out="$(ssh -o BatchMode=yes "$1" "cd '$2' && { LC_ALL=C xargs -P 8 -d '\n' -n 6 sh -c 'printf \"%s\\n\" \"\$@\" | sha256sum -c --quiet - 2>/dev/null' _; echo \"rc \$?\"; }" < "$HERE/weights.sha256")" || die "lost contact with $1 while checking $2"
+  mapfile -t BAD < <(sed -n 's/: FAILED.*//p' <<< "$out")
+  [ "${#BAD[@]}" = 0 ] || return 1
+  [ "${out##*$'\n'}" = "rc 0" ] || die "the check of $2 on $1 did not finish"
+}
+ready() { sealed "$1" "$MODEL" "$WSEAL" "$HF_REV"; }
+finish() { seal "$1" "$2" "$WSEAL" "$HF_REV" || die "$1: could not store $2 safely; check the disk and run this again"; [ "$2" = "$MODEL" ] || on "$1" "mv -T '$2' '$MODEL'" || die "$1: could not rename $2"; }
+drop() { echo "  $1: fetching again: ${BAD[*]}"; on "$1" "cd '$2' && rm -f -- ${BAD[*]@Q}"; }
+# WEIGHTS: use a folder you already have. It stays as it is: we make a folder of links to it, with our seal inside.
 adopt() {
   on "$1" "[ -d '$WEIGHTS' ]" || return 1
   echo "  $1: checking $WEIGHTS against the published hashes (several minutes)"
-  check "$1" "$WEIGHTS" || return 1
-  on "$1" "set -e; [ ! -e '$MODEL' ] || { echo '$MODEL is in the way' >&2; exit 1; }; from=\$(realpath '$WEIGHTS'); mkdir -p '$MODEL.new'
+  hash "$1" "$WEIGHTS" || { echo "  $1: missing, damaged or not from these weights: ${BAD[*]}"; return 1; }
+  on "$1" "set -e; from=\$(realpath '$WEIGHTS'); rm -rf '$MODEL.new'; mkdir -p '$MODEL.new'
     cd \"\$from\"; find . -name .cache -prune -o -type d -print | (cd '$MODEL.new' && xargs -d '\n' mkdir -p)
-    find . -name .cache -prune -o ! -type d -print | while read -r p; do ln -sfn \"\$(realpath \"\$p\")\" '$MODEL.new'/\"\$p\"; done
-    echo $HF_REV > '$MODEL.new/.oceans14-weights'; mv '$MODEL.new' '$MODEL'"
+    find . -name .cache -prune -o ! -type d -print | while read -r p; do ln -sfn \"\$(realpath \"\$p\")\" '$MODEL.new'/\"\$p\"; done" || return 1
+  finish "$1" "$MODEL.new"
+}
+# copy NODE FOLDER [rsync options]: over the switch when that address takes the same login, else over the normal network
+copy() {
+  local n="$1" to="$2" ip c; shift 2
+  ip="$(on "$n" "$links" | python3 -c '
+import ipaddress, sys
+nets = [ipaddress.ip_network(x) for x in sys.argv[1].split(",") if x]
+print(next((l.split("/")[0] for l in sys.stdin if any(ipaddress.ip_interface(l.split()[0]).ip in k for k in nets)), ""))' "$ROCE_CIDR")"
+  c=(-aL --partial --info=progress2 --exclude .cache --exclude '.oceans14-*' "$@" "$MODEL/" "$n:$to/")
+  { [ -n "$ip" ] && RSYNC_RSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o HostName=$ip" rsync "${c[@]}"; } || rsync "${c[@]}" || die "the copy to $n broke off; run this again to go on"
+}
+# the small files have no published hash here, so compare them with the head's
+small() { copy "$1" "$2" --checksum --exclude '*.safetensors'; }
+linked() { on "$1" "[ -n \"\$(find '$MODEL' -type l -print -quit)\" ]"; }
+# recheck NODE: sets "dir", the folder that still needs work, or leaves it empty when the weights are right after all
+recheck() {
+  dir="$DATA/weights-parts"
+  on "$1" "[ -e '$MODEL' ]" || return 0
+  on "$1" "[ -f '$MODEL/$WSEAL' ]" || die "$1: $MODEL is in the way; move it and run this again"
+  echo "  $1: checking the weights against the published hashes (several minutes)"
+  if hash "$1" "$MODEL"; then
+    [ "$1" = "${N[0]}" ] || linked "$1" || small "$1" "$MODEL"
+    finish "$1" "$MODEL"; dir=""; return 0
+  fi
+  ! linked "$1" || die "$1: missing or damaged in the folder you gave as WEIGHTS: ${BAD[*]}. We did not touch it. Repair it, or delete $MODEL (it only holds links), and run this again"
+  drop "$1" "$MODEL"; dir="$MODEL"
 }
 if ! ready "${N[0]}"; then
-  if [ -n "${WEIGHTS:-}" ]; then
+  recheck "${N[0]}"
+  if [ -z "$dir" ]; then :
+  elif [ -n "${WEIGHTS:-}" ] && [ "$dir" != "$MODEL" ]; then
     adopt "${N[0]}" || die "could not use $WEIGHTS: a file is missing, damaged or not from these weights"
   else
     command -v hf >/dev/null || die "install the Hugging Face CLI first: pip install -U 'huggingface_hub[cli]'"
     echo "  read the licence on the model page first: https://huggingface.co/$HF_REPO"
-    hf download "$HF_REPO" --revision "$HF_REV" --local-dir "$DATA/weights-parts"
-    echo "  checking every file against its published hash (several minutes)"
-    check "${N[0]}" "$DATA/weights-parts" || die "a file in $DATA/weights-parts is damaged; delete that folder and run this again"
-    [ ! -e "$MODEL" ] || die "$MODEL is in the way; move it and run this again"
-    echo "$HF_REV" > "$DATA/weights-parts/.oceans14-weights"; mv "$DATA/weights-parts" "$MODEL"
+    for try in 1 2; do
+      hf download "$HF_REPO" --revision "$HF_REV" --local-dir "$dir" || die "the download broke off; run this again to go on"
+      echo "  checking every file against its published hash (several minutes)"
+      ! hash "${N[0]}" "$dir" || break
+      [ $try = 1 ] || die "still damaged after a second download: ${BAD[*]}. Check the disk and run this again"
+      drop "${N[0]}" "$dir"
+    done
+    finish "${N[0]}" "$dir"
   fi
 fi
 echo "  ${N[0]} has the right weights"
 for n in "${N[@]:1}"; do
-  if ! ready "$n" && ! { [ -n "${WEIGHTS:-}" ] && adopt "$n"; }; then
-    ip="$(on "$n" "$links" | python3 -c '
-import ipaddress, sys
-nets = [ipaddress.ip_network(x) for x in sys.argv[1].split(",") if x]
-print(next((l.split("/")[0] for l in sys.stdin if any(ipaddress.ip_interface(l.split()[0]).ip in k for k in nets)), ""))' "$ROCE_CIDR")"
-    echo "  copying to $n"
-    c=(-aL --partial --info=progress2 --exclude .cache --exclude .oceans14-weights "$MODEL/" "$n:$DATA/weights-parts/")
-    # over the switch when that address takes the same login, else over the normal network
-    { [ -n "$ip" ] && RSYNC_RSH="ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o HostName=$ip" rsync "${c[@]}"; } || rsync "${c[@]}" || die "the copy to $n broke off; run this again to go on"
-    check "$n" "$DATA/weights-parts" || die "the copy on $n is damaged; run this again"
-    on "$n" "[ ! -e '$MODEL' ] && mv '$DATA/weights-parts' '$MODEL' && echo $HF_REV > '$MODEL/.oceans14-weights'" || die "$n: $MODEL is in the way; move it and run again"
+  if ! ready "$n"; then
+    recheck "$n"
+    if [ -n "$dir" ] && ! { [ -n "${WEIGHTS:-}" ] && [ "$dir" != "$MODEL" ] && adopt "$n"; }; then
+      echo "  copying to $n"
+      for try in 1 2; do
+        copy "$n" "$dir"
+        ! hash "$n" "$dir" || break
+        [ $try = 1 ] || die "still damaged on $n after a second copy: ${BAD[*]}. Check the disk and run this again"
+        drop "$n" "$dir"
+      done
+      small "$n" "$dir"
+      finish "$n" "$dir"
+    fi
   fi
   echo "  $n has the right weights"
 done
 
 # ------------------------------------------------------------------ 4. memory tables
 say "4/6 Memory tables, 48 GB on each Spark (a few minutes)"
+tables() {
+  local id="$HF_REV $ENGINE_REV $2"
+  ! sealed "$1" "$ENGRAM" "$TSEAL" "$id" || return 0
+  on "$1" "rm -f '$ENGRAM'/engram-*.bin '$ENGRAM'/*.tmp '$ENGRAM/$TSEAL'; cd '$ENGINE' && ./bin/pack_engram_checked --model-dir '$MODEL' --out-dir '$ENGRAM' --tp-size 4 --rank $2 > '$DATA/engram.log' 2>&1" &&
+    seal "$1" "$ENGRAM" "$TSEAL" "$id"
+}
 pids=()
-for i in 0 1 2 3; do
-  on "${N[$i]}" "[ \"\$(cat '$ENGRAM/.oceans14-packed' 2>/dev/null)\" = '$HF_REV $ENGINE_REV $i' ] || { cd '$ENGINE' && ./bin/pack_engram --model-dir '$MODEL' --out-dir '$ENGRAM' --tp-size 4 --rank $i > '$DATA/engram.log' 2>&1 && echo '$HF_REV $ENGINE_REV $i' > '$ENGRAM/.oceans14-packed'; }" &
-  pids+=($!)
-done
+for i in 0 1 2 3; do tables "${N[$i]}" $i & pids+=($!); done
 bad=0; for i in 0 1 2 3; do wait "${pids[$i]}" && echo "  ${N[$i]} ready" || { echo "  ${N[$i]} failed; see $DATA/engram.log there"; bad=1; }; done
 [ $bad = 0 ] || die "the memory tables are not complete; fix the problem and run this again"
 

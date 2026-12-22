@@ -6,7 +6,8 @@ Uncensored **DeepSeek-V4.1-Flash-1214** on **four DGX Sparks**, running on Rober
 [ALDRISE Engine DSV41 v2.0.0](https://github.com/Aldrise/aldrise-dsv41-spark). OpenAI- and Anthropic-style API, one-line install.
 
 The speed is Robert's work. This repository adds the uncensored weights, checks that every Spark really has them, and
-an installer that sets up all four Sparks. The engine is his release, unmodified, and is built from his source on your own Spark.
+an installer that sets up all four Sparks. The engine is his release, unmodified, and is built from his source on your own Spark. Only the tool that makes the memory tables gets
+one extra check, as a separate copy: it stops when the disk fails to store a table.
 
 | | |
 |---|---|
@@ -74,6 +75,11 @@ It checks the four Sparks and the network between them, builds the engine, downl
 their published hashes, copies both to the other three, makes the engine's memory tables, starts the server and runs a
 short test. It is safe to run again: finished steps are skipped.
 
+A re-run looks only at the size and times of the files, which takes a second or so. If one changed or is missing, that Spark's 48 weight files
+are checked against their hashes and only the damaged ones are fetched again; damaged memory tables are made again. Damage that
+leaves size and times as they were, such as a failing disk, is found only with `VERIFY=1`. `oceans14 start` doesn't check files.
+The hashes cover the 48 weight files. The small files next to them, such as `config.json`, are only compared between the Sparks.
+
 | Option | Default | Meaning |
 |---|---|---|
 | `NODES` | none, required | SSH names of the four Sparks, head first |
@@ -81,13 +87,15 @@ short test. It is safe to run again: finished steps are skipped.
 | `WEIGHTS` | none | a folder with these weights that you already have. It is checked, linked to and left as it is |
 | `ROCE_CIDR` | found by itself | the networks between the Sparks, comma-separated |
 | `HEAD_IP` | found by itself | the head's address on that network |
+| `VERIFY` | `0` | `1` hashes all weights again and makes the memory tables again |
 | `NO_START` | `0` | `1` stops before starting the server |
 
 The engine also runs on Sparks joined in a ring by direct cables. We only use a switch, so that is untested here: set
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
 On 22 December 2026 the installer ran on our four Sparks from the first check to the short test in 17 minutes, using weights
-we already had. **Not yet tested:** the download and copying of the weights, and making the memory tables inside
+we already had. The checks and repairs of damaged files were added after that run and tested only on small stand-in files, not yet on
+real Sparks. **Also not yet tested:** the download and copying of the weights, and making the memory tables inside
 the installer (we had made them by hand, with the same command). Please open an issue if one of those fails.
 
 A start takes about 40 to 60 seconds.

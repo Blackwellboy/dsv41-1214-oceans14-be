@@ -129,7 +129,10 @@ The hashes cover the 48 weight files. The small files next to them, such as `con
 The engine also runs on Sparks joined in a ring by direct cables. We only use a switch, so that is untested here: set
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
-@@TESTED@@
+On 23 December 2026 we tested this release on our four Sparks, using weights that we already had. We put the last release into a folder and updated it, and
+made a new install next to it. In both, the engine build, the checks of all 48 weight files, the memory tables, the draft file's download and its copies worked. Then both
+servers started in under 50 seconds and passed the short test. The way back to the last release, and the repairs of damaged files, were tested only on small stand-in files. **Not yet
+tested on real Sparks:** the full download of the weights and copying them to the other Sparks. Please open an issue if that fails.
 
 A start takes about 40 to 60 seconds.
 

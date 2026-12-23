@@ -6,19 +6,20 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA="${DATA:-$HOME/oceans14-data}"; CONF="${O14_CONF:-$HOME/.config/oceans14.conf}"
 ENGINE_REPO="${ENGINE_REPO:-https://github.com/Aldrise/aldrise-dsv41-spark.git}"
-ENGINE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"   # ALDRISE Engine DSV41 v2.0.0
-FIX="$HERE/patches"; FIX_SHA="107c7e3748eca4b0a00a89a0bea3e8b23db331283d1a62aa8f8c0e5a335ed50b"   # our fixes on top, all files as one hash; see the README
+ENGINE_REV="4a33fee1765e394ee517bd1fcc73297e848ee5af"   # ALDRISE Engine DSV41 v2.0.1
+TABLE_REV="b8a84a277d4493f29ec34c7960e5256bf1a00f31"    # v2.0.0: its table maker and word table are the same files in v2.0.1, so its memory tables stay
+FIX="$HERE/patches"; FIX_SHA="20f0899e58e2b16c77ccb177387c8afa2c4ef62b710e0a3ebb7d82bc4b9dbfe8"   # our fix on top, all files as one hash; see the README
 HF_REPO="dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED"
 HF_REV="01c54b3f3a9c33dae654f06f91df1248471afce0"
-DRAFT_REPO="ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121"; DRAFT_REV="5e48eb38e017e0d0d1ff4dcfc5a2e49829437437"
-DRAFT_FILE="fp8_u9_spark_think.safetensors"; DRAFT_SHA="3cb9eacc7885291ad9da028e42a1f1b5fd80dbfc80abb3a3a767c0a926214b37"
+DRAFT_REPO="ALDRISE/DeepSeek-V4.1-Flash-1214-ALDRISE-SM121"; DRAFT_REV="50871d35759120041a44f75085956276b41e67e3"
+DRAFT_FILE="fp8_u11_spark_super.safetensors"; DRAFT_SHA="59c4db4dbc3ea2b8bbf80710b3646a1e9f1d1f21ad84a05a29df285cb84d8fc8"
 ENGINE="$DATA/engine"; MODEL="$DATA/weights"; ENGRAM="$DATA/engram"; DRAFT="$DATA/draft"; BIN=aldrise_dsv41_v2
 say() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die() { printf '\033[31mERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 read -r -a N <<< "${NODES:-}"
 [ "${#N[@]}" -eq 4 ] || die 'name the four Sparks by their SSH names, head first: NODES="spark-head spark-worker-1 spark-worker-2 spark-worker-3" bash install.sh'
 case "$DATA" in *[!A-Za-z0-9/._-]*) die "DATA must be a plain path without spaces";; esac
-on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$n" "$*"; }
+on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$n" "$*" 9>&-; }
 export RSYNC_RSH="ssh -o BatchMode=yes"
 
 # A finished folder gets a seal: a note inside with its version and the size and times of every file. Re-runs compare only that,
@@ -69,30 +70,44 @@ if good: print(ips[good[0]], ",".join(map(str, good)), int(low))' "${N[0]}")"
   [ "$low" = 0 ] || echo "  (set MTU 9000 on every ConnectX-7 port for full speed)"
 fi
 ROCE_CIDR="${ROCE_CIDR:-}"; echo "  head address $HEAD_IP, networks between the Sparks: ${ROCE_CIDR:-direct cables}"
+# One install, start or restart at a time for this folder. We keep the lock until the short test is over.
+nowrite="cannot write to $DATA. Set DATA to a folder that you can write to on all four Sparks"
+mkdir -p "$DATA" && touch "$DATA/.start.lock" || die "${N[0]}: $nowrite"
+exec 9>> "$DATA/.start.lock"; flock -n 9 || die "another install or start is still running for $DATA. Nothing was changed"
 for i in 0 1 2 3; do
   n="${N[$i]}"
   on "$n" "ping -c1 -W2 $HEAD_IP >/dev/null" || die "$n cannot reach the head at $HEAD_IP"
   on "$n" "mkdir -p '$ENGINE' '$ENGRAM' '$DRAFT' '$DATA/weights-parts' && [ -w '$DATA' ] && [ -w '$ENGINE' ]" ||
-    die "$n: cannot write to $DATA. Set DATA to a folder that you can write to on all four Sparks"
+    die "$n: $nowrite"
   # a re-run would replace the engine under a server that is answering people
-  [ "${NO_START:-0}" = 1 ] || [ -z "$(on "$n" "for p in /proc/[0-9]*; do case \"\$(readlink \$p/exe 2>/dev/null)\" in '$ENGINE/bin/$BIN'*) echo \$p;; esac; done")" ] ||
-    die "the server is running on $n from $DATA. Stop it first ($HERE/oceans14 stop), or use NO_START=1 to go through the steps without starting"
+  busy="$(on "$n" "b=\$(readlink -f '$ENGINE')/bin/$BIN; for p in /proc/[0-9]*; do case \"\$(readlink \$p/exe 2>/dev/null)\" in \"\$b\"*) echo \$p;; esac; done")" ||
+    die "cannot check whether a server is running on $n. The engine was not changed"
+  [ -z "$busy" ] || die "the server is running on $n from $DATA. Stop it first ($HERE/oceans14 stop)"
   # GiB still to come: weights 476, memory tables 48, draft file 8, and some room for the engine
   need=12; ! on "$n" "[ -x '$ENGINE/bin/$BIN' ]" || need=2
   [ -n "${WEIGHTS:-}" ] || sealed "$n" "$MODEL" "$WSEAL" "$HF_REV" || need=$((need + $(on "$n" "d='$MODEL'; [ -f \"\$d/$WSEAL\" ] || d='$DATA/weights-parts'; g=\$(du -sL --block-size=1G \"\$d\" | cut -f1); echo \$((g < 476 ? 476 - g : 0))")))
-  sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $ENGINE_REV $i" || need=$((need + $(on "$n" "g=\$(du -sL --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
+  sealed "$n" "$ENGRAM" "$TSEAL" "$HF_REV $TABLE_REV $i" || need=$((need + $(on "$n" "g=\$(du -sL --block-size=1G '$ENGRAM' | cut -f1); echo \$((g < 48 ? 48 - g : 0))")))
   sealed "$n" "$DRAFT" "$DSEAL" "$DRAFT_SHA" || need=$((need + 8))
   free="$(on "$n" "df --output=avail --block-size=1G '$DATA' | tail -1" | tr -d ' ')"
   [ "$free" -ge "$need" ] || die "$n needs about $need GiB free for $DATA (has $free)"
 done
 
 # ------------------------------------------------------------------ 2. engine
-say "2/7 Engine: ALDRISE DSV41 v2.0.0 with our fixes, built from source"
+say "2/7 Engine: ALDRISE DSV41 v2.0.1 with our fix, built from source"
 if [ "$(cat "$ENGINE/.oceans14-built" 2>/dev/null)" != "$ENGINE_REV $FIX_SHA $(engine_id "${N[0]}")" ]; then
   rm -f "$ENGINE/.oceans14-built" "$ENGINE/bin/$BIN"   # from here on oceans14 refuses to start until all of this is done
   [ "$(cat "$FIX"/*.patch | sha256sum | cut -d' ' -f1)" = "$FIX_SHA" ] || die "a file in $FIX is missing or changed; download this repository again"
   [ -d "$ENGINE/.git" ] || git clone -q "$ENGINE_REPO" "$ENGINE" || die "could not download the engine from $ENGINE_REPO"
   git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || git -C "$ENGINE" fetch -q origin
+  # From another engine version: its source has the old fixes in it. Keep a copy of what was changed, then take the new version as it is.
+  was="$(git -C "$ENGINE" rev-parse HEAD)" || die "$ENGINE is not a usable download of the engine. Move that folder away and run this again"
+  if [ "$was" != "$ENGINE_REV" ]; then
+    git -C "$ENGINE" cat-file -e "$ENGINE_REV^{commit}" 2>/dev/null || die "the engine download doesn't have version $ENGINE_REV"
+    if ! git -C "$ENGINE" diff --quiet HEAD; then
+      git -C "$ENGINE" diff --binary HEAD > "$DATA/engine-changes-${was:0:8}.diff" && git -C "$ENGINE" reset -q --hard || die "could not put the old engine source aside in $ENGINE. Move that folder away and run this again"
+    fi
+    rm -rf "$ENGINE/build"
+  fi
   git -C "$ENGINE" checkout -q --detach "$ENGINE_REV" || die "the engine download doesn't have version $ENGINE_REV"
   for p in "$FIX"/*.patch; do
     ! git -C "$ENGINE" apply -R --check "$p" 2>/dev/null || continue   # an earlier run applied it already
@@ -207,7 +222,7 @@ done
 # ------------------------------------------------------------------ 4. memory tables
 say "4/7 Memory tables, 48 GB on each Spark (a few minutes)"
 tables() {
-  local id="$HF_REV $ENGINE_REV $2"
+  local id="$HF_REV $TABLE_REV $2"
   ! sealed "$1" "$ENGRAM" "$TSEAL" "$id" || return 0
   local link; link="$(on "$1" "find '$ENGRAM' -name .cache -prune -o -type l -print -quit")" || return 1
   # A seal from our first installers holds only the version. If the tables have the right headers and sizes, keep them.

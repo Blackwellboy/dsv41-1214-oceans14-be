@@ -10,7 +10,7 @@ read -r -a N <<< "$NODES"; BIN=aldrise_dsv41_v2
 LOCAL="$BIND"; [ "$BIND" != 0.0.0.0 ] || LOCAL=127.0.0.1
 on() { local n="$1"; shift; ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$n" "$*" 9>&-; }
 # Finds the engine by its file, because "pkill -x" can't match a program name longer than 15 letters.
-PIDS="for p in /proc/[0-9]*; do e=\$(readlink \$p/exe 2>/dev/null) || continue; case \"\$e\" in '$DATA/engine/bin/$BIN'*) echo \${p#/proc/};; esac; done"
+PIDS="b=\$(readlink -f '$DATA/engine')/bin/$BIN; for p in /proc/[0-9]*; do e=\$(readlink \$p/exe 2>/dev/null) || continue; case \"\$e\" in \"\$b\"*) echo \${p#/proc/};; esac; done"
 
 # Every start marks its processes with its own number, so cleaning up after it can't touch a server that someone else started.
 ID="${O14_START_ID:-$(date +%s)-$$-$RANDOM}"
@@ -35,13 +35,26 @@ same_engine() {
   done
 }
 
-alive() { local n; for n in "${N[@]}"; do [ -n "$(on "$n" "$PIDS")" ] || { logs 8; die "the engine stopped on $n"; }; done; }
+# is the server that we started still running on all four? One that somebody else started doesn't count
+alive() {
+  local n p
+  for n in "${N[@]}"; do
+    p="$(on "$n" "$MINE")" || die "cannot check $n"
+    [ -n "$p" ] || { logs 8; die "the engine stopped on $n"; }
+  done
+}
+
+# One install, start or restart at a time for this folder. install.sh hands us its lock as file 9.
+lock() {
+  [ /proc/self/fd/9 -ef "$DATA/.start.lock" ] || exec 9>> "$DATA/.start.lock"
+  flock -n 9 || die "another start or install is still running for $DATA. Nothing was changed"
+}
 
 # after a failed or interrupted start: stop what it launched, on every Spark that answers
 undo() { local rc=$?; trap - EXIT; trap '' INT TERM HUP; echo "The start failed; stopping the engine again" >&2; (stop "$MINE") || true; exit $rc; }
 
 start() {
-  exec 9> "$DATA/.start.lock"; flock -n 9 || die "another start is still running"
+  lock
   same_engine
   local n busy
   for n in "${N[@]}"; do
@@ -49,7 +62,7 @@ start() {
     [ -z "$busy" ] || die "already running on $n from $DATA. Nothing was changed. Use: oceans14 restart, or oceans14 stop"
     busy="$(on "$n" 'nvidia-smi --query-compute-apps=pid,name --format=csv,noheader')" || die "cannot check $n"
     [ -z "$busy" ] || die "the GPU on $n is in use: $busy"
-    [ -z "${DSV41_MTP_OVERLAY_HOT:-}" ] || on "$n" "[ -f '$DSV41_MTP_OVERLAY_HOT' ]" || die "the draft file is missing on $n. Run install.sh again, or remove its two lines from the profile"
+    [ -z "${DSV41_MTP_OVERLAY_HOT:-}" ] || on "$n" "[ -f '$DSV41_MTP_OVERLAY_HOT' ]" || die "the draft file is missing on $n. Run install.sh again, or remove the DSV41_MTP_OVERLAY_HOT line from the profile"
   done
   [ -f "$DATA/engine/$PRESET" ] || die "the engine has no preset $PRESET"
   [ -z "$ROCE_CIDR" ] || export DSV41_ROCE_CIDR="${DSV41_ROCE_CIDR:-$ROCE_CIDR}"
@@ -80,8 +93,8 @@ logs() { local i; for i in 0 1 2 3; do echo "--- ${N[$i]}"; on "${N[$i]}" "tail 
 
 case "${1:-}" in
   start) start ;;
-  stop) stop; echo stopped ;;
-  restart) same_engine; stop; start ;;
+  stop) stop; echo stopped ;;   # needs no lock, so it also works while a start hangs
+  restart) lock; same_engine; stop; start ;;
   undo) stop "$MINE" ;;   # used by install.sh: stops only the start that has its O14_START_ID
   status) for n in "${N[@]}"; do echo "$n: $(on "$n" "[ -n \"\$($PIDS)\" ] && echo running || echo stopped")"; done; curl -s -m 2 "http://$LOCAL:$PORT/health" || true; echo ;;
   logs) logs "${2:-40}" ;;

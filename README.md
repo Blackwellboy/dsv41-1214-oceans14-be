@@ -130,9 +130,9 @@ The engine also runs on Sparks joined in a ring by direct cables. We only use a 
 `HEAD_IP` yourself and leave `ROCE_CIDR` empty.
 
 On 23 December 2026 we tested this release on our four Sparks, using weights that we already had. We put the last release into a folder and updated it, and
-made a new install next to it. In both, the engine build, the checks of all 48 weight files, the memory tables, the draft file's download and its copies worked. Then both
-servers started in under 50 seconds and passed the short test. The way back to the last release, and the repairs of damaged files, were tested only on small stand-in files. **Not yet
-tested on real Sparks:** the full download of the weights and copying them to the other Sparks. Please open an issue if that fails.
+made a new install next to it. In both, the engine build, the checks of all 48 weight files and the copies of the draft file worked. The draft file was downloaded once, and
+one Spark's memory tables were made new; the rest were reused. Then we started both servers with `./oceans14 start`, in under 50 seconds, and they passed the short test. The way back to the last release, and the repairs of damaged files, were tested only on small stand-in files. **Not yet
+tested on real Sparks:** the full download of the weights, copying them to the other Sparks, and the start that the installer does by itself at the end. Please open an issue if that fails.
 
 A start takes about 40 to 60 seconds.
 
